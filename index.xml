@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ReaPack repository index for ReaperControl.
+  Sources point at the main branch of https://github.com/NitramAdub/ReaperDependentProjectsControl
+  Bump the version (here and in the @version header of ReaperControl.lua) for every release.
+  Once the repo is on Git, `reapack-index` can regenerate this file from the script headers.
+-->
+<index version="1" name="ReaperControl">
+  <category name="ReaperControl">
+    <reapack name="ReaperControl.lua" type="script" desc="ReaperControl">
+      <metadata>
+        <description><![CDATA[Turns a multi-channel live recording from a Behringer X32/M32 (X-LIVE card) into one REAPER project per song and keeps those song mixes consistent. Requires ReaImGui (0.9 or newer) and SWS.]]></description>
+      </metadata>
+      <version name="0.1.0" author="ReaperControl" time="2026-12-01T00:00:00Z">
+        <source main="main">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl.lua</source>
+        <source file="ReaperControl/dependencies.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/dependencies.lua</source>
+        <source file="ReaperControl/host/interface.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/host/interface.lua</source>
+        <source file="ReaperControl/host/reaper_host.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/host/reaper_host.lua</source>
+        <source file="ReaperControl/ui/window.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/window.lua</source>
+      </version>
+    </reapack>
+  </category>
+</index>

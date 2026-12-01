@@ -1,0 +1,61 @@
+# ReaperControl
+
+A REAPER extension (Lua ReaScripts + ReaImGui) that turns a multi-channel live recording from a Behringer X32/M32 X-LIVE card into one REAPER project per song and keeps those song mixes consistent. See `.scratch/session-to-song-mixes/spec.md`, `GLOSSARY.md` and `docs/adr/`.
+
+## Install in REAPER
+
+ReaperControl needs two REAPER extensions, both installed through [ReaPack](https://reapack.com):
+
+- **ReaImGui** 0.9 or newer (in the *ReaTeam Extensions* repository, which ReaPack includes by default)
+- **SWS/S&M** (www.sws-extension.org)
+
+If either is missing, ReaperControl shows a message naming what to install instead of opening its window.
+
+### Through ReaPack
+
+1. *Extensions > ReaPack > Import repositories...* and paste `https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/index.xml`.
+2. *Extensions > ReaPack > Browse packages*, find **ReaperControl**, install it.
+3. Run *Script: ReaperControl.lua* from the Actions list.
+
+### By hand (development)
+
+*Actions > Show action list > New action > Load ReaScript...* and pick `ReaperControl.lua` from this folder. REAPER runs it in place, so edits apply the next time you run it.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `ReaperControl.lua` | Entry script: checks dependencies, opens the window. Carries the ReaPack header. |
+| `ReaperControl/host/interface.lua` | The REAPER host interface: the list of methods logic may call. |
+| `ReaperControl/host/reaper_host.lua` | Real host, a thin wrapper over the REAPER API. |
+| `ReaperControl/ui/window.lua` | The ReaImGui window with the tabs Session, Channel List, Songs, Push, Render. |
+| `ReaperControl/*.lua` | Logic modules. They receive a host and never touch `reaper` directly. |
+| `tests/support/fake_host.lua` | In-memory fake host for tests. |
+| `tests/*_spec.lua` | busted tests. |
+| `index.xml` | ReaPack repository index. |
+
+Only the host and the UI call REAPER. When a logic module needs something new from REAPER, add the method name to `interface.lua`; the contract test fails until both `reaper_host.lua` and `fake_host.lua` implement it.
+
+## Running the tests
+
+The tests run outside REAPER with [busted](https://lunarmodules.github.io/busted/) on Lua 5.4 (the version REAPER embeds).
+
+```sh
+luarocks install busted
+busted            # from the repo root; config is in .busted
+```
+
+On Windows without Lua installed, one way to get both into a local, gitignored folder (needs Python and a C compiler, e.g. Visual Studio's C++ tools):
+
+```sh
+pip install hererocks
+hererocks .tools/lua -l 5.4 -r latest
+.tools/lua/bin/luarocks install busted
+.tools/lua/bin/busted
+```
+
+## Releasing through ReaPack
+
+1. Bump `@version` in `ReaperControl.lua` and the `<version name>` in `index.xml`; list any new files in both.
+2. Push to `main` on https://github.com/NitramAdub/ReaperDependentProjectsControl; ReaPack reads `index.xml` and the files from there.
+3. Once it is on Git, [`reapack-index`](https://github.com/cfillion/reapack-index) can regenerate `index.xml` from the script headers.
