@@ -1,7 +1,8 @@
 -- @description ReaperControl: from X32/M32 X-LIVE session recording to consistent song mixes
 -- @author ReaperControl
--- @version 0.2.0
+-- @version 0.3.0
 -- @provides
+--   [nomain] ReaperControl/channel_list.lua
 --   [nomain] ReaperControl/dependencies.lua
 --   [nomain] ReaperControl/format.lua
 --   [nomain] ReaperControl/path.lua
@@ -9,6 +10,7 @@
 --   [nomain] ReaperControl/wav.lua
 --   [nomain] ReaperControl/host/interface.lua
 --   [nomain] ReaperControl/host/reaper_host.lua
+--   [nomain] ReaperControl/ui/channel_list_tab.lua
 --   [nomain] ReaperControl/ui/session_tab.lua
 --   [nomain] ReaperControl/ui/window.lua
 -- @about

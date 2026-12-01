@@ -5,6 +5,7 @@
 -- reaper.defer). They are not unit-tested.
 
 local session_tab = require("ReaperControl.ui.session_tab")
+local channel_list_tab = require("ReaperControl.ui.channel_list_tab")
 
 local window = {}
 
@@ -20,7 +21,7 @@ end
 
 window.TABS = {
   { name = "Session", tab = session_tab },
-  { name = "Channel List", tab = placeholder("Channel List") },
+  { name = "Channel List", tab = channel_list_tab },
   { name = "Songs", tab = placeholder("Songs") },
   { name = "Push", tab = placeholder("Push") },
   { name = "Render", tab = placeholder("Render") },

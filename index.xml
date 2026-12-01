@@ -11,8 +11,9 @@
       <metadata>
         <description><![CDATA[Turns a multi-channel live recording from a Behringer X32/M32 (X-LIVE card) into one REAPER project per song and keeps those song mixes consistent. Requires ReaImGui (0.9 or newer) and SWS.]]></description>
       </metadata>
-      <version name="0.2.0" author="ReaperControl" time="2026-12-01T00:00:00Z">
+      <version name="0.3.0" author="ReaperControl" time="2026-12-01T00:00:00Z">
         <source main="main">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl.lua</source>
+        <source file="ReaperControl/channel_list.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/channel_list.lua</source>
         <source file="ReaperControl/dependencies.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/dependencies.lua</source>
         <source file="ReaperControl/format.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/format.lua</source>
         <source file="ReaperControl/path.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/path.lua</source>
@@ -20,6 +21,7 @@
         <source file="ReaperControl/wav.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/wav.lua</source>
         <source file="ReaperControl/host/interface.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/host/interface.lua</source>
         <source file="ReaperControl/host/reaper_host.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/host/reaper_host.lua</source>
+        <source file="ReaperControl/ui/channel_list_tab.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/channel_list_tab.lua</source>
         <source file="ReaperControl/ui/session_tab.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/session_tab.lua</source>
         <source file="ReaperControl/ui/window.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/window.lua</source>
       </version>

@@ -120,13 +120,31 @@ function fake_host.new(options)
       return nil
     end
     if entry.content then
-      return entry.content:sub(offset + 1, offset + length)
+      return entry.content:sub(offset + 1, offset + math.min(length, #entry.content))
     end
     local f = assert(io.open(entry.disk_path, "rb"))
+    local size = f:seek("end")
+    length = math.min(length, math.max(0, size - offset))
     f:seek("set", offset)
-    local data = f:read(length) or ""
+    local data = length > 0 and f:read(length) or ""
     f:close()
     return data
+  end
+
+  -- Test helper: the current content of an in-memory file, or nil.
+  function host.file_content(file)
+    local entry = files[path.normalize(file)]
+    return entry and entry.content
+  end
+
+  function host.write_file(file, content)
+    file = path.normalize(file)
+    if not dirs[path.dirname(file)] then
+      return nil, "folder does not exist: " .. path.dirname(file)
+    end
+    host.writes[#host.writes + 1] = { op = "write_file", path = file }
+    add_file(file, { content = content })
+    return true
   end
 
   function host.create_dir(dir)

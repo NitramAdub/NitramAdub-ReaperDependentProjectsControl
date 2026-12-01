@@ -59,10 +59,26 @@ function reaper_host.new(api)
     if not f then
       return nil
     end
+    -- f:read(n) allocates n bytes up front, so never ask for more than is there.
+    local size = f:seek("end")
+    length = math.min(length, math.max(0, size - offset))
     f:seek("set", offset)
-    local data = f:read(length) or ""
+    local data = length > 0 and f:read(length) or ""
     f:close()
     return data
+  end
+
+  function host.write_file(path, content)
+    local f, err = io.open(path, "wb")
+    if not f then
+      return nil, err
+    end
+    local ok, write_err = f:write(content)
+    f:close()
+    if not ok then
+      return nil, write_err
+    end
+    return true
   end
 
   function host.create_dir(path)

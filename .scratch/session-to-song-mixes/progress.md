@@ -1,0 +1,34 @@
+# Progress: session-to-song-mixes
+
+Handoff notes for whoever picks up the next ticket. The ticket files under `issues/` hold the details, decisions and comments; this file is the short overview.
+
+## Status (2026-12-01)
+
+| Ticket | Status |
+| --- | --- |
+| 01 Skeleton | done |
+| 02 Load a session | done |
+| 03 Channel List | done |
+| 04 Overview project and songs | **next** (blocked only by 02, which is done) |
+| 05–13 | ready-for-agent, not started |
+
+Version in `ReaperControl.lua` / `index.xml`: 0.3.0.
+
+## How we work
+
+1. Read the ticket, the spec (`spec.md`), `GLOSSARY.md` and `docs/adr/`.
+2. Ask the user only about decisions the spec doesn't settle (e.g. folder layout, pickers).
+3. Logic goes in plain Lua modules under `ReaperControl/`, which reach REAPER only through the host interface (`ReaperControl/host/interface.lua`). New host methods are added to the interface, the real host (`reaper_host.lua`) and the fake host (`tests/support/fake_host.lua`); the contract test enforces this.
+4. Tests in `tests/*_spec.lua` go through the fake host. Run them from the repo root with `.tools\lua\bin\busted.bat` (local Lua 5.4 + busted, gitignored).
+5. UI modules (`ReaperControl/ui/*_tab.lua`) only display state and call logic. Messages go in a fixed-height area so controls never shift under the mouse (see `ui/channel_list_tab.lua`).
+6. For every new file: add it to `@provides` in `ReaperControl.lua` and to `index.xml`, and bump the version in both.
+7. Tick the checklist items that tests verify and add a `## Comments` entry to the ticket. The user checks the UI in REAPER, then the ticket gets `Status: done`.
+8. The user commits and pushes. ReaPack installs from `main` on github.com/NitramAdub/ReaperDependentProjectsControl.
+
+## Facts established so far
+
+- Session folder: the user picks `<session>/`; the chunks must be in `<session>/Recording/` and are only ever read. `Overview.rpp`, `ChannelList.txt`, `Songs/` and `Renders/` sit at the top level (`session.lua`).
+- `session.open(host, dir)` returns the chunks with `offset_frames` / `offset_seconds` / `length_seconds`, plus `inputs`, `sample_rate`, `bit_depth`, `total_frames` and `paths.{overview, channel_list, songs, renders}`. Ticket 04 places chunks using these offsets.
+- WAV headers are parsed in pure Lua (`wav.lua`) through `host.read_file`; this departs from the spec's "host reads WAV format".
+- Channel IDs are random 12-hex-digit strings. A copied channel list keeps its IDs. An invalid channel list can be saved, but later steps (extraction) must refuse it.
+- The shared UI state is the `app` table in `ui/window.lua` (`app.host`, `app.session`, `app.channels`, ...).

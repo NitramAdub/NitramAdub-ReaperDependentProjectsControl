@@ -37,7 +37,12 @@ interface.methods = {
   -- read_file(path, offset, length) -> string | nil
   --   Up to `length` bytes of the file starting at byte `offset` (0-based).
   --   Shorter at the end of the file; nil if the file cannot be opened.
+  --   `length` may be math.maxinteger to read to the end.
   "read_file",
+
+  -- write_file(path, content) -> true | nil, error message
+  --   Creates or replaces the file with `content`.
+  "write_file",
 
   -- create_dir(path)
   --   Creates the folder and any missing parents. Does nothing if it exists.
