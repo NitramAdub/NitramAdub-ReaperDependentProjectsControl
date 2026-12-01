@@ -1,23 +1,43 @@
 -- The ReaImGui window with one tab per workflow step. It holds no logic of its own:
 -- tabs only display state and call into logic modules.
 --
--- Besides the host, this is the only module that touches REAPER (ReaImGui and
--- reaper.defer). It is not unit-tested.
+-- Besides the host, the UI modules are the only ones that touch REAPER (ReaImGui and
+-- reaper.defer). They are not unit-tested.
+
+local session_tab = require("ReaperControl.ui.session_tab")
 
 local window = {}
 
 window.TITLE = "ReaperControl"
 
-window.TABS = { "Session", "Channel List", "Songs", "Push", "Render" }
-
-local function draw_tab(ImGui, ctx, name)
-  ImGui.TextDisabled(ctx, name .. ": nothing here yet.")
+local function placeholder(name)
+  return {
+    draw = function(ImGui, ctx)
+      ImGui.TextDisabled(ctx, name .. ": nothing here yet.")
+    end,
+  }
 end
 
+window.TABS = {
+  { name = "Session", tab = session_tab },
+  { name = "Channel List", tab = placeholder("Channel List") },
+  { name = "Songs", tab = placeholder("Songs") },
+  { name = "Push", tab = placeholder("Push") },
+  { name = "Render", tab = placeholder("Render") },
+}
+
 -- Opens the window and keeps it running via reaper.defer until it is closed.
-function window.run()
+function window.run(host)
   package.path = reaper.ImGui_GetBuiltinPath() .. "/?.lua;" .. package.path
   local ImGui = require("imgui")("0.9")
+
+  -- State shared by all tabs.
+  local app = { host = host }
+  for _, entry in ipairs(window.TABS) do
+    if entry.tab.init then
+      entry.tab.init(app)
+    end
+  end
 
   local ctx = ImGui.CreateContext(window.TITLE)
 
@@ -26,9 +46,9 @@ function window.run()
     local visible, open = ImGui.Begin(ctx, window.TITLE, true)
     if visible then
       if ImGui.BeginTabBar(ctx, "steps") then
-        for _, name in ipairs(window.TABS) do
-          if ImGui.BeginTabItem(ctx, name) then
-            draw_tab(ImGui, ctx, name)
+        for _, entry in ipairs(window.TABS) do
+          if ImGui.BeginTabItem(ctx, entry.name) then
+            entry.tab.draw(ImGui, ctx, app)
             ImGui.EndTabItem(ctx)
           end
         end

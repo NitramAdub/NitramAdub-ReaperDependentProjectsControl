@@ -21,7 +21,20 @@ If either is missing, ReaperControl shows a message naming what to install inste
 
 *Actions > Show action list > New action > Load ReaScript...* and pick `ReaperControl.lua` from this folder. REAPER runs it in place, so edits apply the next time you run it.
 
-## Layout
+## Session folder
+
+Pick the session folder in the Session tab (type/paste the path, or *Browse...* and pick any chunk). The chunks copied from the X-LIVE card must be in its `Recording/` subfolder, which ReaperControl only ever reads:
+
+```
+<session>/
+  Recording/        00000001.WAV, 00000002.WAV, ... (never modified)
+  Overview.rpp      overview project
+  ChannelList.txt   channel list
+  Songs/            song projects
+  Renders/          rendered songs
+```
+
+## Code layout
 
 | Path | What it is |
 | --- | --- |
@@ -29,8 +42,10 @@ If either is missing, ReaperControl shows a message naming what to install inste
 | `ReaperControl/host/interface.lua` | The REAPER host interface: the list of methods logic may call. |
 | `ReaperControl/host/reaper_host.lua` | Real host, a thin wrapper over the REAPER API. |
 | `ReaperControl/ui/window.lua` | The ReaImGui window with the tabs Session, Channel List, Songs, Push, Render. |
-| `ReaperControl/*.lua` | Logic modules. They receive a host and never touch `reaper` directly. |
-| `tests/support/fake_host.lua` | In-memory fake host for tests. |
+| `ReaperControl/ui/*_tab.lua` | One module per tab; display only. |
+| `ReaperControl/*.lua` | Logic modules (`session`, `wav`, `path`, `format`, ...). They receive a host and never touch `reaper` directly. |
+| `tests/support/fake_host.lua` | In-memory fake host for tests (in-memory folders; can serve real fixture files read-only). |
+| `tests/support/wav_bytes.lua` | Builds synthetic WAV files for tests. |
 | `tests/*_spec.lua` | busted tests. |
 | `index.xml` | ReaPack repository index. |
 

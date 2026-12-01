@@ -1,10 +1,15 @@
 -- @description ReaperControl: from X32/M32 X-LIVE session recording to consistent song mixes
 -- @author ReaperControl
--- @version 0.1.0
+-- @version 0.2.0
 -- @provides
 --   [nomain] ReaperControl/dependencies.lua
+--   [nomain] ReaperControl/format.lua
+--   [nomain] ReaperControl/path.lua
+--   [nomain] ReaperControl/session.lua
+--   [nomain] ReaperControl/wav.lua
 --   [nomain] ReaperControl/host/interface.lua
 --   [nomain] ReaperControl/host/reaper_host.lua
+--   [nomain] ReaperControl/ui/session_tab.lua
 --   [nomain] ReaperControl/ui/window.lua
 -- @about
 --   Turns a multi-channel live recording from a Behringer X32/M32 (X-LIVE card)
@@ -20,5 +25,5 @@ local dependencies = require("ReaperControl.dependencies")
 local host = reaper_host.new(reaper)
 
 if dependencies.ensure(host) then
-  require("ReaperControl.ui.window").run()
+  require("ReaperControl.ui.window").run(host)
 end

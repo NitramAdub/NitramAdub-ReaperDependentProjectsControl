@@ -26,6 +26,26 @@ interface.methods = {
   --   Session-level stored values that persist between REAPER sessions.
   "get_stored_value",
   "set_stored_value",
+
+  -- list_files(dir) -> { name, ... }
+  -- list_dirs(dir)  -> { name, ... }
+  --   Names (not paths) of the files / subfolders directly in `dir`, in no particular
+  --   order. Empty if `dir` does not exist.
+  "list_files",
+  "list_dirs",
+
+  -- read_file(path, offset, length) -> string | nil
+  --   Up to `length` bytes of the file starting at byte `offset` (0-based).
+  --   Shorter at the end of the file; nil if the file cannot be opened.
+  "read_file",
+
+  -- create_dir(path)
+  --   Creates the folder and any missing parents. Does nothing if it exists.
+  "create_dir",
+
+  -- choose_file(title, initial_path, extension) -> path | nil
+  --   Lets the user pick an existing file. nil if cancelled.
+  "choose_file",
 }
 
 -- Returns the names of interface methods `host` does not implement (empty if complete).

@@ -30,6 +30,53 @@ function reaper_host.new(api)
     api.SetExtState(EXT_STATE_PREFIX .. section, key, value, true)
   end
 
+  -- REAPER caches folder listings; index -1 forces a rescan first.
+  local function enumerate(fn, dir)
+    local names = {}
+    fn(dir, -1)
+    local i = 0
+    while true do
+      local name = fn(dir, i)
+      if not name then
+        break
+      end
+      names[#names + 1] = name
+      i = i + 1
+    end
+    return names
+  end
+
+  function host.list_files(dir)
+    return enumerate(api.EnumerateFiles, dir)
+  end
+
+  function host.list_dirs(dir)
+    return enumerate(api.EnumerateSubdirectories, dir)
+  end
+
+  function host.read_file(path, offset, length)
+    local f = io.open(path, "rb")
+    if not f then
+      return nil
+    end
+    f:seek("set", offset)
+    local data = f:read(length) or ""
+    f:close()
+    return data
+  end
+
+  function host.create_dir(path)
+    api.RecursiveCreateDirectory(path, 0)
+  end
+
+  function host.choose_file(title, initial_path, extension)
+    local ok, file = api.GetUserFileNameForRead(initial_path or "", title, extension or "")
+    if ok then
+      return file
+    end
+    return nil
+  end
+
   return host
 end
 

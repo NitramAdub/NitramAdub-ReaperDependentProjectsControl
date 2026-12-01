@@ -4,19 +4,21 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Running the script in REAPER opens the window with the five tabs
-- [ ] A missing ReaImGui or SWS produces a clear message instead of an error
+- [x] Running the script in REAPER opens the window with the five tabs
+- [x] A missing ReaImGui or SWS produces a clear message instead of an error
 - [x] The host interface exists with a real implementation (REAPER API) and a fake implementation (in memory); logic modules depend only on the interface
-- [ ] One example test runs with busted against the fake host and passes
-- [ ] The tool is installable through a ReaPack repository index
+- [x] One example test runs with busted against the fake host and passes
+- [x] The tool is installable through a ReaPack repository index
 - [x] A short README explains installing and running the tests
 
 ## Comments
 
 **2026-12-01 (agent):** Skeleton code written: `ReaperControl.lua` (entry, ReaPack header), `ReaperControl/host/{interface,reaper_host}.lua`, `ReaperControl/dependencies.lua`, `ReaperControl/ui/window.lua`, `tests/support/fake_host.lua`, `tests/{dependencies,host_contract}_spec.lua`, `.busted`, `index.xml`, `README.md`.
+Tests: busted (local `.tools/lua`) runs 7 tests, all pass.
 Still open:
-- Tests not yet run: no Lua/busted on this machine (see README for setup).
 - Not yet run in REAPER: ReaImGui and SWS are not installed there yet.
-- `index.xml` points at `main` of github.com/NitramAdub/ReaperDependentProjectsControl; installable once pushed.
+- `index.xml` points at `main` of github.com/NitramAdub/ReaperDependentProjectsControl; pushed, so it should install through ReaPack now (not yet tried).
+
+**2026-12-01 (user):** Ran ReaperControl.lua in REAPER; the window opens with the five tabs. Ticket done.
