@@ -93,6 +93,55 @@ function reaper_host.new(api)
     return nil
   end
 
+  local function same_file(a, b)
+    return a:gsub("\\", "/"):lower() == b:gsub("\\", "/"):lower()
+  end
+
+  -- The open project tab showing `file`, or nil.
+  local function find_open_project(file)
+    local i = 0
+    while true do
+      local proj, proj_file = api.EnumProjects(i)
+      if not proj then
+        return nil
+      end
+      if proj_file and proj_file ~= "" and same_file(proj_file, file) then
+        return proj
+      end
+      i = i + 1
+    end
+  end
+
+  function host.open_project(file)
+    local proj = find_open_project(file)
+    if proj then
+      api.SelectProjectInstance(proj)
+      return
+    end
+    api.Main_OnCommand(40859, 0) -- File: New project tab
+    api.Main_openProject(file)
+  end
+
+  function host.project_regions(file)
+    local proj = find_open_project(file)
+    if not proj then
+      return nil
+    end
+    local regions = {}
+    local i = 0
+    while true do
+      local found, is_region, pos, region_end, name, index = api.EnumProjectMarkers2(proj, i)
+      if found == 0 then
+        break
+      end
+      if is_region then
+        regions[#regions + 1] = { index = index, name = name, start_seconds = pos, end_seconds = region_end }
+      end
+      i = i + 1
+    end
+    return regions
+  end
+
   return host
 end
 

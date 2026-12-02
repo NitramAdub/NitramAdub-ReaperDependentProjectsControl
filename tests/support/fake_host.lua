@@ -156,6 +156,33 @@ function fake_host.new(options)
     return table.remove(chosen_files, 1)
   end
 
+  -- Project tabs: path -> { regions = {...} }. A tab opened through open_project has no
+  -- regions until the test sets them with set_tab_regions (as if the user drew them).
+  local tabs = {}
+  host.opened_projects = {} -- paths passed to open_project, in order
+
+  function host.set_tab_regions(file, regions)
+    tabs[path.normalize(file)] = { regions = regions }
+  end
+
+  function host.open_project(file)
+    file = path.normalize(file)
+    host.opened_projects[#host.opened_projects + 1] = file
+    tabs[file] = tabs[file] or { regions = {} }
+  end
+
+  function host.project_regions(file)
+    local tab = tabs[path.normalize(file)]
+    if not tab then
+      return nil
+    end
+    local copy = {}
+    for i, r in ipairs(tab.regions) do
+      copy[i] = { index = r.index, name = r.name, start_seconds = r.start_seconds, end_seconds = r.end_seconds }
+    end
+    return copy
+  end
+
   return host
 end
 

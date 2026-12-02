@@ -6,6 +6,7 @@
 
 local session_tab = require("ReaperControl.ui.session_tab")
 local channel_list_tab = require("ReaperControl.ui.channel_list_tab")
+local songs_tab = require("ReaperControl.ui.songs_tab")
 
 local window = {}
 
@@ -22,7 +23,7 @@ end
 window.TABS = {
   { name = "Session", tab = session_tab },
   { name = "Channel List", tab = channel_list_tab },
-  { name = "Songs", tab = placeholder("Songs") },
+  { name = "Songs", tab = songs_tab },
   { name = "Push", tab = placeholder("Push") },
   { name = "Render", tab = placeholder("Render") },
 }
@@ -49,6 +50,13 @@ function window.run(host)
       if ImGui.BeginTabBar(ctx, "steps") then
         for _, entry in ipairs(window.TABS) do
           if ImGui.BeginTabItem(ctx, entry.name) then
+            -- A tab may refresh its state when it is brought to the front (on_show).
+            if app.shown_tab ~= entry.name then
+              app.shown_tab = entry.name
+              if entry.tab.on_show then
+                entry.tab.on_show(app)
+              end
+            end
             entry.tab.draw(ImGui, ctx, app)
             ImGui.EndTabItem(ctx)
           end

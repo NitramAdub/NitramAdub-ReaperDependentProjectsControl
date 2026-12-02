@@ -8,6 +8,13 @@ function format.duration(seconds)
   return ("%d:%02d:%02d"):format(total // 3600, total % 3600 // 60, total % 60)
 end
 
+-- A position on the timeline, to a tenth of a second: 3725.44 -> "1:02:05.4"
+function format.position(seconds)
+  local tenths = math.floor(seconds * 10 + 0.5)
+  local total = tenths // 10
+  return ("%d:%02d:%02d.%d"):format(total // 3600, total % 3600 // 60, total % 60, tenths % 10)
+end
+
 -- 44100 -> "44.1 kHz", 48000 -> "48 kHz"
 function format.sample_rate(rate)
   local khz = ("%.1f"):format(rate / 1000):gsub("%.0$", "")

@@ -2,17 +2,18 @@
 
 Handoff notes for whoever picks up the next ticket. The ticket files under `issues/` hold the details, decisions and comments; this file is the short overview.
 
-## Status (2026-12-01)
+## Status (2026-12-02)
 
 | Ticket | Status |
 | --- | --- |
 | 01 Skeleton | done |
 | 02 Load a session | done |
 | 03 Channel List | done |
-| 04 Overview project and songs | **next** (blocked only by 02, which is done) |
-| 05–13 | ready-for-agent, not started |
+| 04 Overview project and songs | done |
+| 05 First song project | **next** |
+| 06–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.3.0.
+Version in `ReaperControl.lua` / `index.xml`: 0.4.0.
 
 ## How we work
 
@@ -32,3 +33,7 @@ Version in `ReaperControl.lua` / `index.xml`: 0.3.0.
 - WAV headers are parsed in pure Lua (`wav.lua`) through `host.read_file`; this departs from the spec's "host reads WAV format".
 - Channel IDs are random 12-hex-digit strings. A copied channel list keeps its IDs. An invalid channel list can be saved, but later steps (extraction) must refuse it.
 - The shared UI state is the `app` table in `ui/window.lua` (`app.host`, `app.session`, `app.channels`, ...).
+- The overview project is `.rpp` text written by `overview.lua` (session recording track with one item per chunk and relative chunk paths, not sent to the master; then a listening mix of one track per channel receiving its inputs) and opened with `host.open_project`. Creating it needs a saved, valid channel list. It is never overwritten.
+- `songs.read(host, session)` returns `{ songs = { number, name, start_seconds, end_seconds, length_seconds }, errors }`. Regions come live from the open overview tab (`host.project_regions`), else from the saved file (`rpp.regions`). Ticket 05 uses these songs and must refuse them while `errors` is not empty.
+- `rpp.lua` has `quote`, `number`, `tokenize` and `regions` for reading and writing `.rpp` text; `tests/support/rpp_reader.lua` reads tracks and items back in tests.
+- A UI tab can define `on_show(app)`; the window calls it when the tab is brought to the front.

@@ -51,6 +51,16 @@ interface.methods = {
   -- choose_file(title, initial_path, extension) -> path | nil
   --   Lets the user pick an existing file. nil if cancelled.
   "choose_file",
+
+  -- open_project(path)
+  --   Shows the project file in REAPER: switches to its tab if it is already open,
+  --   otherwise opens it in a new project tab.
+  "open_project",
+
+  -- project_regions(path) -> { { index, name, start_seconds, end_seconds }, ... } | nil
+  --   The regions of the project file as they are in its open REAPER tab, including
+  --   unsaved changes. nil if the project is not open in any tab.
+  "project_regions",
 }
 
 -- Returns the names of interface methods `host` does not implement (empty if complete).
