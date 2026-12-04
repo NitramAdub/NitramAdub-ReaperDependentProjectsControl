@@ -255,6 +255,24 @@ function channel_list.load(host, file, options)
   return list
 end
 
+-- Loads the saved list for a step that needs a usable one: it must exist, have at least
+-- one channel and no errors for a session with `input_count` inputs. `why` is added to
+-- the message when there is no list yet. Returns the list, or nil and an error message.
+function channel_list.load_valid(host, file, input_count, why)
+  local list, err = channel_list.load(host, file)
+  if err then
+    return nil, "The channel list cannot be read: " .. err
+  end
+  if not list or #list.channels == 0 then
+    return nil, "Save a channel list on the Channel List tab first." .. (why and (" " .. why) or "")
+  end
+  local errors = channel_list.validate(list, input_count)
+  if #errors > 0 then
+    return nil, "Fix the channel list on the Channel List tab first: " .. table.concat(errors, " ")
+  end
+  return list
+end
+
 -- Loads another session's channel list as the start of a new one. Channel IDs are kept.
 -- Returns the list, or nil and an error message.
 function channel_list.copy_from(host, other_file, options)

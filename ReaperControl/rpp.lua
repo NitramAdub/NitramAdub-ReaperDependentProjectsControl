@@ -79,4 +79,27 @@ function rpp.regions(text)
   return regions
 end
 
+-- The project text with every block of kind `name` (e.g. "ITEM") removed, nested blocks
+-- included. A block starts with a line "<NAME ..." and ends with its matching ">" line;
+-- every other line is kept exactly as it is.
+function rpp.without_blocks(text, name)
+  local kept = {}
+  local depth = 0 -- > 0 while inside a removed block
+  for line in (text:gsub("\r\n", "\n") .. (text:sub(-1) == "\n" and "" or "\n")):gmatch("([^\n]*)\n") do
+    local trimmed = line:match("^%s*(.-)%s*$")
+    if depth > 0 then
+      if trimmed:sub(1, 1) == "<" then
+        depth = depth + 1
+      elseif trimmed == ">" then
+        depth = depth - 1
+      end
+    elseif trimmed == "<" .. name or trimmed:sub(1, #name + 2) == "<" .. name .. " " then
+      depth = 1
+    else
+      kept[#kept + 1] = line
+    end
+  end
+  return table.concat(kept, "\n") .. "\n"
+end
+
 return rpp

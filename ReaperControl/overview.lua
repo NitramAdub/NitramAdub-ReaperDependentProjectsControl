@@ -105,22 +105,6 @@ local function project_text(s, list)
   return table.concat(lines, "\n") .. "\n"
 end
 
--- The saved channel list, if it can be used for the listening mix; else nil and an error.
-local function usable_channel_list(host, s)
-  local list, err = channel_list.load(host, s.paths.channel_list)
-  if err then
-    return nil, "The channel list cannot be read: " .. err
-  end
-  if not list or #list.channels == 0 then
-    return nil, "Save a channel list on the Channel List tab first. The overview project's listening mix has one track per channel."
-  end
-  local errors = channel_list.validate(list, s.inputs)
-  if #errors > 0 then
-    return nil, "Fix the channel list on the Channel List tab first: " .. table.concat(errors, " ")
-  end
-  return list
-end
-
 -- Creates the overview project file and opens it in REAPER.
 -- Returns true, or nil and an error message. Refuses if the file already exists or the
 -- saved channel list is missing or invalid.
@@ -128,7 +112,8 @@ function overview.create(host, s)
   if overview.exists(host, s) then
     return nil, ("%s already exists. It is never overwritten, because it holds the song regions."):format(s.paths.overview)
   end
-  local list, list_err = usable_channel_list(host, s)
+  local list, list_err = channel_list.load_valid(host, s.paths.channel_list, s.inputs,
+    "The overview project's listening mix has one track per channel.")
   if not list then
     return nil, list_err
   end

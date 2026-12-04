@@ -142,6 +142,176 @@ function reaper_host.new(api)
     return regions
   end
 
+  function host.save_project(file)
+    local proj = find_open_project(file)
+    if not proj then
+      return false
+    end
+    api.Main_SaveProject(proj, false)
+    return true
+  end
+
+  -- Rendering channel files -----------------------------------------------------
+  --
+  -- A temporary project in its own tab: one track holding the chunks (not sent to the
+  -- master), and one track per output file receiving the file's inputs through mono
+  -- sends into mono destination channels, at unity gain. Those tracks are rendered as
+  -- stems: mono files from tracks carrying the input on both channels, 2-channel files
+  -- from tracks carrying left on 1 and right on 2. No dither, no normalization, no tail.
+
+  local WAV_BITS = { [16] = 16, [24] = 24, [32] = 33 } -- 32 = 32-bit float, 33 = 32-bit PCM
+
+  local function wav_format(bit_depth)
+    local code = WAV_BITS[bit_depth]
+    if not code then
+      return nil
+    end
+    return "evaw" .. string.char(code, 0, 0)
+  end
+
+  local function base64(data)
+    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    local out = {}
+    for i = 1, #data, 3 do
+      local a, b, c = data:byte(i, i + 2)
+      local n = (a << 16) | ((b or 0) << 8) | (c or 0)
+      out[#out + 1] = chars:sub((n >> 18) + 1, (n >> 18) + 1)
+        .. chars:sub(((n >> 12) & 63) + 1, ((n >> 12) & 63) + 1)
+        .. (b and chars:sub(((n >> 6) & 63) + 1, ((n >> 6) & 63) + 1) or "=")
+        .. (c and chars:sub((n & 63) + 1, (n & 63) + 1) or "=")
+    end
+    return table.concat(out)
+  end
+
+  local function split_path(file)
+    local dir, name = file:match("^(.*)[/\\]([^/\\]+)$")
+    return dir, name:gsub("%.[Ww][Aa][Vv]$", "")
+  end
+
+  local function add_source_track(proj, job)
+    api.InsertTrackAtIndex(0, false)
+    local track = api.GetTrack(proj, 0)
+    api.SetMediaTrackInfo_Value(track, "I_NCHAN", job.source_inputs + job.source_inputs % 2)
+    api.SetMediaTrackInfo_Value(track, "B_MAINSEND", 0)
+    local rate = job.sample_rate
+    for _, segment in ipairs(job.segments) do
+      local item = api.AddMediaItemToTrack(track)
+      local take = api.AddTakeToMediaItem(item)
+      api.SetMediaItemTake_Source(take, api.PCM_Source_CreateFromFile(segment.path))
+      api.SetMediaItemInfo_Value(item, "D_POSITION", segment.position / rate)
+      api.SetMediaItemInfo_Value(item, "D_LENGTH", segment.frames / rate)
+      api.SetMediaItemInfo_Value(item, "B_LOOPSRC", 0)
+      api.SetMediaItemInfo_Value(item, "D_FADEINLEN", 0)
+      api.SetMediaItemInfo_Value(item, "D_FADEOUTLEN", 0)
+      api.SetMediaItemInfo_Value(item, "D_FADEINLEN_AUTO", 0)
+      api.SetMediaItemInfo_Value(item, "D_FADEOUTLEN_AUTO", 0)
+      api.SetMediaItemTakeInfo_Value(take, "D_STARTOFFS", segment.offset / rate)
+    end
+    return track
+  end
+
+  local function add_file_track(proj, source, file)
+    local index = api.CountTracks(proj)
+    api.InsertTrackAtIndex(index, false)
+    local track = api.GetTrack(proj, index)
+    local _, name = split_path(file.path)
+    api.GetSetMediaTrackInfo_String(track, "P_NAME", name, true)
+    api.SetMediaTrackInfo_Value(track, "I_NCHAN", 2)
+    api.SetMediaTrackInfo_Value(track, "D_VOL", 1)
+    api.SetMediaTrackInfo_Value(track, "D_PAN", 0)
+    api.SetMediaTrackInfo_Value(track, "D_PANLAW", 1) -- 0 dB: no change at centre
+    -- Mono file: the input on both channels. Stereo file: left on 1, right on 2.
+    local routes = #file.inputs == 1 and { { file.inputs[1], 0 }, { file.inputs[1], 1 } }
+      or { { file.inputs[1], 0 }, { file.inputs[2], 1 } }
+    for _, route in ipairs(routes) do
+      local send = api.CreateTrackSend(source, track)
+      api.SetTrackSendInfo_Value(source, 0, send, "I_SRCCHAN", 1024 + route[1] - 1) -- mono source
+      api.SetTrackSendInfo_Value(source, 0, send, "I_DSTCHAN", 1024 + route[2]) -- mono destination
+      api.SetTrackSendInfo_Value(source, 0, send, "D_VOL", 1)
+      api.SetTrackSendInfo_Value(source, 0, send, "D_PAN", 0)
+      api.SetTrackSendInfo_Value(source, 0, send, "I_SENDMODE", 0)
+    end
+    return track
+  end
+
+  local function render_stems(proj, job, dir, tracks, channels)
+    -- A new project tab starts with the master track selected; as a selected track it
+    -- would be rendered as a stem too ("Master.wav", and REAPER asks on the next pass).
+    api.SetTrackSelected(api.GetMasterTrack(proj), false)
+    for i = 0, api.CountTracks(proj) - 1 do
+      api.SetTrackSelected(api.GetTrack(proj, i), false)
+    end
+    for _, track in ipairs(tracks) do
+      api.SetTrackSelected(track, true)
+    end
+    api.GetSetProjectInfo_String(proj, "RENDER_FILE", dir, true)
+    api.GetSetProjectInfo_String(proj, "RENDER_PATTERN", "$track", true)
+    api.GetSetProjectInfo_String(proj, "RENDER_FORMAT", base64(wav_format(job.bit_depth)), true)
+    api.GetSetProjectInfo(proj, "RENDER_SETTINGS", 2, true) -- stems (selected tracks) only
+    api.GetSetProjectInfo(proj, "RENDER_CHANNELS", channels, true)
+    api.GetSetProjectInfo(proj, "RENDER_SRATE", job.sample_rate, true)
+    api.GetSetProjectInfo(proj, "RENDER_BOUNDSFLAG", 0, true) -- custom time range
+    api.GetSetProjectInfo(proj, "RENDER_STARTPOS", 0, true)
+    -- A quarter frame more, so neither rounding nor truncation loses the last frame.
+    api.GetSetProjectInfo(proj, "RENDER_ENDPOS", (job.frames + 0.25) / job.sample_rate, true)
+    api.GetSetProjectInfo(proj, "RENDER_TAILFLAG", 0, true)
+    api.GetSetProjectInfo(proj, "RENDER_DITHER", 0, true)
+    api.GetSetProjectInfo(proj, "RENDER_NORMALIZE", 0, true)
+    api.GetSetProjectInfo(proj, "RENDER_ADDTOPROJ", 0, true)
+    api.Main_OnCommand(42230, 0) -- File: Render project, using the most recent render settings, auto-close render dialog
+  end
+
+  function host.render_channel_files(job)
+    if not wav_format(job.bit_depth) then
+      return nil, ("REAPER cannot write %d-bit PCM WAV files"):format(job.bit_depth)
+    end
+    local by_dir = {} -- dir -> { mono = { file, ... }, stereo = { file, ... } }
+    local dirs = {}
+    for _, file in ipairs(job.files) do
+      local dir = split_path(file.path)
+      if not by_dir[dir] then
+        by_dir[dir] = { mono = {}, stereo = {} }
+        dirs[#dirs + 1] = dir
+      end
+      local kind = #file.inputs == 1 and "mono" or "stereo"
+      table.insert(by_dir[dir][kind], file)
+      os.remove(file.path) -- REAPER would otherwise ask or rename
+    end
+
+    local previous = api.EnumProjects(-1)
+    api.Main_OnCommand(41929, 0) -- File: New project tab (ignore default template)
+    local proj = api.EnumProjects(-1)
+    api.GetSetProjectInfo(proj, "PROJECT_SRATE", job.sample_rate, true)
+    api.GetSetProjectInfo(proj, "PROJECT_SRATE_USE", 1, true)
+    local source = add_source_track(proj, job)
+
+    for _, dir in ipairs(dirs) do
+      for _, kind in ipairs({ "mono", "stereo" }) do
+        local files = by_dir[dir][kind]
+        if #files > 0 then
+          local tracks = {}
+          for _, file in ipairs(files) do
+            tracks[#tracks + 1] = add_file_track(proj, source, file)
+          end
+          render_stems(proj, job, dir, tracks, kind == "mono" and 1 or 2)
+        end
+      end
+    end
+
+    -- Save to a scratch file first so closing the tab does not ask about unsaved changes.
+    -- (Without Main_SaveProjectEx, REAPER asks; answering "No" is right.)
+    local scratch = dirs[1] .. "/ReaperControl render.rpp"
+    if api.APIExists("Main_SaveProjectEx") then
+      api.Main_SaveProjectEx(proj, scratch, 0)
+    end
+    api.Main_OnCommand(40860, 0) -- File: Close current project tab
+    os.remove(scratch)
+    if previous then
+      api.SelectProjectInstance(previous)
+    end
+    return true
+  end
+
   return host
 end
 

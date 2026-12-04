@@ -6,11 +6,13 @@
 -- disk is ever written.
 
 local path = require("ReaperControl.path")
+local wav = require("ReaperControl.wav")
 
 local fake_host = {}
 
 -- options.apis: list of API function names that "exist" (default: all required ones).
 -- options.chosen_files: list of paths that successive choose_file calls return.
+-- options.render_fault: see render_channel_files below.
 function fake_host.new(options)
   options = options or {}
 
@@ -181,6 +183,85 @@ function fake_host.new(options)
       copy[i] = { index = r.index, name = r.name, start_seconds = r.start_seconds, end_seconds = r.end_seconds }
     end
     return copy
+  end
+
+  -- Test helper: the user edited the open project tab so that saving it writes `text`.
+  function host.set_tab_text(file, text)
+    file = path.normalize(file)
+    tabs[file] = tabs[file] or { regions = {} }
+    tabs[file].text = text
+  end
+
+  host.saved_projects = {} -- paths saved through save_project, in order
+
+  function host.save_project(file)
+    file = path.normalize(file)
+    local tab = tabs[file]
+    if not tab then
+      return false
+    end
+    host.saved_projects[#host.saved_projects + 1] = file
+    if tab.text then
+      host.writes[#host.writes + 1] = { op = "write_file", path = file }
+      add_file(file, { content = tab.text })
+    end
+    return true
+  end
+
+  -- Rendering: does what REAPER's renderer should do, by copying the inputs' bytes out
+  -- of the chunks. options.render_fault makes it go wrong the way a bad render setting
+  -- could, so tests can check that the caller notices:
+  --   "float" (32-bit float format), "short" (one frame missing), "silence",
+  --   "swap" (left and right swapped), "late" (audio one frame late), "missing" (no file).
+  host.render_jobs = {} -- jobs passed to render_channel_files, in order
+
+  local function chunk_layout(chunk_path)
+    local fmt = assert(wav.read_format(host, chunk_path))
+    return fmt.data_offset, fmt.inputs * fmt.bit_depth // 8
+  end
+
+  local function render_file(job, file, fault)
+    local bytes = job.bit_depth // 8
+    local inputs = file.inputs
+    if fault == "swap" and #inputs == 2 then
+      inputs = { inputs[2], inputs[1] }
+    end
+    local parts = {}
+    if fault == "late" then
+      parts[1] = string.rep("\0", bytes * #inputs)
+    end
+    for _, segment in ipairs(job.segments) do
+      local data_offset, block = chunk_layout(segment.path)
+      local data = host.read_file(segment.path, data_offset + segment.offset * block, segment.frames * block)
+      for f = 0, segment.frames - 1 do
+        for _, input in ipairs(inputs) do
+          local at = f * block + (input - 1) * bytes + 1
+          parts[#parts + 1] = fault == "silence" and string.rep("\0", bytes) or data:sub(at, at + bytes - 1)
+        end
+      end
+    end
+    local frames = job.frames - ((fault == "short") and 1 or 0)
+    local data = table.concat(parts):sub(1, frames * bytes * #inputs)
+    local channels = #inputs
+    local tag = fault == "float" and 3 or 1
+    local block_align = channels * bytes
+    local fmt = string.pack("<c4 I4 I2 I2 I4 I4 I2 I2", "fmt ", 16, tag, channels, job.sample_rate,
+      job.sample_rate * block_align, block_align, job.bit_depth)
+    local body = "WAVE" .. fmt .. string.pack("<c4 I4", "data", #data) .. data
+    return string.pack("<c4 I4", "RIFF", #body) .. body
+  end
+
+  function host.render_channel_files(job)
+    host.render_jobs[#host.render_jobs + 1] = job
+    for _, file in ipairs(job.files) do
+      if options.render_fault ~= "missing" then
+        local ok, err = host.write_file(file.path, render_file(job, file, options.render_fault))
+        if not ok then
+          return nil, err
+        end
+      end
+    end
+    return true
   end
 
   return host

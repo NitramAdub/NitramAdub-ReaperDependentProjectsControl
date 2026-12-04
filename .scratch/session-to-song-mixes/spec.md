@@ -147,7 +147,7 @@ ReaperControl is a REAPER extension: Lua ReaScripts with one ReaImGui window and
 - **Settings groups** (see GLOSSARY): Session Settings are pan, polarity, trim, sends and routing including send levels, track name, colour and layout, bus track FX and master track FX. Song Settings are track volume (absolute) and the FX of channel tracks. Mute and automation are never pushed.
 - **Track identity**: each channel track stores its channel ID as hidden extended state on the track. Bus tracks are identified by name.
 - **Stored per session**: the channel list (as a file in the session folder) and the reference song.
-- **Folder layout**: `Recording/` holds the original chunks and is only ever read. `Overview.rpp` and the channel list file sit at the top level. Each song gets `Songs/NN - <name>/NN - <name>.rpp` with a `media/` folder for its channel files. Renders go in `Renders/`.
+- **Folder layout**: `Recording/` holds the original chunks and is only ever read. `Overview.rpp`, the channel list file and the session template (`SessionTemplate.rpp`) sit at the top level. Each song gets `Songs/NN - <name>/NN - <name>.rpp` with a `media/` folder for its channel files. Renders go in `Renders/`.
 - **Channel files**: same sample rate and bit depth as the chunks, mono or 2-channel by channel type, covering exactly the song's region.
 - **Render settings**: 24-bit WAV, session sample rate, no normalization, project start to end plus an adjustable tail (2 s by default).
 

@@ -61,6 +61,25 @@ interface.methods = {
   --   The regions of the project file as they are in its open REAPER tab, including
   --   unsaved changes. nil if the project is not open in any tab.
   "project_regions",
+
+  -- save_project(path) -> boolean
+  --   If the project file is open in a REAPER tab, saves that tab to it and returns true.
+  --   Returns false (and does nothing) if it is not open in any tab.
+  "save_project",
+
+  -- render_channel_files(job) -> true | nil, error message
+  --   Renders a stretch of the session recording, channel by channel, with REAPER's
+  --   renderer (ADR-0002). Each output file is created or replaced. The job:
+  --     sample_rate, bit_depth   format of the chunks and of every output file
+  --     source_inputs            number of inputs in each chunk
+  --     frames                   length of every output file, in frames
+  --     segments = { { path, position, offset, frames }, ... }
+  --       chunk `path` plays its frames offset .. offset + frames - 1 at output
+  --       frames position .. position + frames - 1; together they cover 0 .. frames - 1
+  --     files = { { path, inputs = { n } | { left, right } }, ... }
+  --       a 1- or 2-channel PCM WAV holding exactly those inputs of the chunks, unchanged
+  --   The caller checks the result; the host only has to make REAPER render it.
+  "render_channel_files",
 }
 
 -- Returns the names of interface methods `host` does not implement (empty if complete).

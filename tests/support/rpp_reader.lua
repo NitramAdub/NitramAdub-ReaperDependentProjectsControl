@@ -7,18 +7,27 @@ local rpp_reader = {}
 -- Returns { sample_rate, use_sample_rate, tracks = { {
 --   name, channels, master_send (false if MAINSEND 0),
 --   receives = { { from_track (1-based), input (1-based, mono source), pan, volume } },
+--   ext = { key = value } (the track's P_EXT values),
 --   items = { { position, length, name, file } } } } }.
 function rpp_reader.read(text)
   local project = { tracks = {} }
-  local track, item
+  local track, item, in_ext
   for line in text:gmatch("[^\r\n]+") do
     local t = rpp.tokenize(line)
     local key = t[1]
-    if key == "SAMPLERATE" then
+    if in_ext then
+      if key == ">" then
+        in_ext = false
+      else
+        track.ext[key] = t[2]
+      end
+    elseif track and not item and key == "<EXT" then
+      in_ext = true
+    elseif key == "SAMPLERATE" then
       project.sample_rate = tonumber(t[2])
       project.use_sample_rate = t[3] == "1"
     elseif key == "<TRACK" then
-      track = { items = {}, receives = {}, master_send = true }
+      track = { items = {}, receives = {}, ext = {}, master_send = true }
       project.tracks[#project.tracks + 1] = track
       item = nil
     elseif track and not item and key == "MAINSEND" then

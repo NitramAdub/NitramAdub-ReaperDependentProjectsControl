@@ -2,7 +2,7 @@
 
 Handoff notes for whoever picks up the next ticket. The ticket files under `issues/` hold the details, decisions and comments; this file is the short overview.
 
-## Status (2026-12-02)
+## Status (2026-12-04)
 
 | Ticket | Status |
 | --- | --- |
@@ -10,10 +10,11 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 02 Load a session | done |
 | 03 Channel List | done |
 | 04 Overview project and songs | done |
-| 05 First song project | **next** |
-| 06–13 | ready-for-agent, not started |
+| 05 First song project | built, waiting for the user's check in REAPER |
+| 06 Song projects from the session template | next |
+| 07–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.4.0.
+Version in `ReaperControl.lua` / `index.xml`: 0.5.1.
 
 ## How we work
 
@@ -37,3 +38,8 @@ Version in `ReaperControl.lua` / `index.xml`: 0.4.0.
 - `songs.read(host, session)` returns `{ songs = { number, name, start_seconds, end_seconds, length_seconds }, errors }`. Regions come live from the open overview tab (`host.project_regions`), else from the saved file (`rpp.regions`). Ticket 05 uses these songs and must refuse them while `errors` is not empty.
 - `rpp.lua` has `quote`, `number`, `tokenize` and `regions` for reading and writing `.rpp` text; `tests/support/rpp_reader.lua` reads tracks and items back in tests.
 - A UI tab can define `on_show(app)`; the window calls it when the tab is brought to the front.
+- `song_project.create(host, s, songs_result, number)` extracts one song and writes `Songs/NN - <song>/NN - <song>.rpp` with `media/NN - <channel>.wav`; `song_project.paths(s, song)` gives `{ dir, project, media }`. Tracks store the channel ID as P_EXT `ReaperControl_channel_id` (`song_project.CHANNEL_ID_KEY`).
+- `extraction.plan(s, list, song, media_dir)` computes frame-exact segments per chunk and the files; `extraction.run(host, s, plan)` renders through `host.render_channel_files` and then checks every file against the chunks (format, length, sample bytes). Ticket 07 builds on these for all songs and re-runs.
+- `session_template.save(host, s, song)` writes `<session>/SessionTemplate.rpp` (`s.paths.session_template`): the song project without `<ITEM>` blocks (`rpp.without_blocks`).
+- `channel_list.load_valid(host, file, inputs, why)` is the shared "need a usable channel list" check.
+- The fake host's `render_channel_files` really copies the inputs' bytes out of the chunks; `fake_host.new({ render_fault = ... })` simulates a bad render. `wav_bytes.build{ sample = fn }` writes known sample values.
