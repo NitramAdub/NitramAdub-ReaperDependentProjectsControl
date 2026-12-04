@@ -10,11 +10,11 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 02 Load a session | done |
 | 03 Channel List | done |
 | 04 Overview project and songs | done |
-| 05 First song project | built, waiting for the user's check in REAPER |
+| 05 First song project | done |
 | 06 Song projects from the session template | next |
 | 07–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.5.1.
+Version in `ReaperControl.lua` / `index.xml`: 0.5.4.
 
 ## How we work
 
@@ -43,3 +43,4 @@ Version in `ReaperControl.lua` / `index.xml`: 0.5.1.
 - `session_template.save(host, s, song)` writes `<session>/SessionTemplate.rpp` (`s.paths.session_template`): the song project without `<ITEM>` blocks (`rpp.without_blocks`).
 - `channel_list.load_valid(host, file, inputs, why)` is the shared "need a usable channel list" check.
 - The fake host's `render_channel_files` really copies the inputs' bytes out of the chunks; `fake_host.new({ render_fault = ... })` simulates a bad render. `wav_bytes.build{ sample = fn }` writes known sample values.
+- REAPER render facts (checked by the user): render source "Stems (selected tracks)" is RENDER_SETTINGS 3 (1 = master mix + stems, 0 = master mix; the API docs' "&2 = stems only" alone still rendered the master). A temporary project closes without a save prompt only if it was opened from a file and saved with Main_SaveProject; Main_SaveProjectEx (save a copy) leaves it unsaved. WAV format code 33 (32-bit PCM) passed the automatic check. Ticket 13 (render) reuses this.

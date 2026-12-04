@@ -11,7 +11,7 @@
       <metadata>
         <description><![CDATA[Turns a multi-channel live recording from a Behringer X32/M32 (X-LIVE card) into one REAPER project per song and keeps those song mixes consistent. Requires ReaImGui (0.9 or newer) and SWS.]]></description>
       </metadata>
-      <version name="0.5.1" author="ReaperControl" time="2026-12-04T12:00:00Z">
+      <version name="0.5.4" author="ReaperControl" time="2026-12-04T15:00:00Z">
         <source main="main">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl.lua</source>
         <source file="ReaperControl/channel_list.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/channel_list.lua</source>
         <source file="ReaperControl/dependencies.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/dependencies.lua</source>

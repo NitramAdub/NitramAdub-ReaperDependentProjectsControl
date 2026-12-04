@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Channel files are written to the song's media folder in the session's sample rate and bit depth, with no conversion
 - [x] A stereo channel's file has left and right from the inputs named in the channel list
@@ -32,3 +32,14 @@ Still open (manual check in REAPER, real session):
 
 **2026-12-04 (user):** Creating the first song project made REAPER ask "File already exists: ...\media\Master.wav".
 **2026-12-04 (agent):** The new render tab starts with the master track selected, so it was rendered as a stem too ($track → "Master.wav") in the mono pass and again in the stereo pass. The real host now deselects the master track before each render. Version 0.5.1. Still open: the manual check above; delete the song's folder from the failed attempt first.
+
+**2026-12-04 (user):** The same "File already exists ... Master.wav" warning still appears with 0.5.1.
+**2026-12-04 (agent):** REAPER's API docs say RENDER_SETTINGS 2 is "stems only", so the cause is still unknown. The real host now removes a stray `Master.wav` in the media folder before each render pass and after the last, and if an expected channel file is missing after rendering, the error lists the files REAPER did write. Version 0.5.2.
+
+**2026-12-04 (user):** Still the same. Read RENDER_SETTINGS back after choosing the source in REAPER's render dialog: Master mix = 0, Master mix and stems = 1, Stems (selected tracks) = 3.
+**2026-12-04 (agent):** The real host used 2, which REAPER renders with the master. It now uses 3. The master-deselect and `Master.wav` cleanup workarounds are removed; the error listing what REAPER wrote when a channel file is missing stays. Version 0.5.3.
+
+**2026-12-04 (user):** All channel files are now rendered. At the end REAPER asked to save an unsaved project and opened a Save As dialog in the default REAPER folder.
+**2026-12-04 (agent):** That was the temporary render project: saving a copy with Main_SaveProjectEx did not mark its tab as saved. The real host now writes a minimal scratch `.rpp` in the media folder, opens it in the new tab, builds the render setup there, saves it with Main_SaveProject (no dialog, it has a file), closes the tab and deletes the scratch file (and a `-bak` if any). The song project itself is written by ReaperControl, not through that dialog. Version 0.5.4.
+
+**2026-12-04 (user):** Song project created correctly, session template saved correctly, tracks as expected and sound right. Ticket done.

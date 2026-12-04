@@ -235,9 +235,6 @@ function reaper_host.new(api)
   end
 
   local function render_stems(proj, job, dir, tracks, channels)
-    -- A new project tab starts with the master track selected; as a selected track it
-    -- would be rendered as a stem too ("Master.wav", and REAPER asks on the next pass).
-    api.SetTrackSelected(api.GetMasterTrack(proj), false)
     for i = 0, api.CountTracks(proj) - 1 do
       api.SetTrackSelected(api.GetTrack(proj, i), false)
     end
@@ -247,7 +244,9 @@ function reaper_host.new(api)
     api.GetSetProjectInfo_String(proj, "RENDER_FILE", dir, true)
     api.GetSetProjectInfo_String(proj, "RENDER_PATTERN", "$track", true)
     api.GetSetProjectInfo_String(proj, "RENDER_FORMAT", base64(wav_format(job.bit_depth)), true)
-    api.GetSetProjectInfo(proj, "RENDER_SETTINGS", 2, true) -- stems (selected tracks) only
+    -- Source "Stems (selected tracks)" is stored as 3 (checked in REAPER; 1 is "Master mix +
+    -- stems", and 2 also rendered the master although the API docs call it "stems only").
+    api.GetSetProjectInfo(proj, "RENDER_SETTINGS", 3, true)
     api.GetSetProjectInfo(proj, "RENDER_CHANNELS", channels, true)
     api.GetSetProjectInfo(proj, "RENDER_SRATE", job.sample_rate, true)
     api.GetSetProjectInfo(proj, "RENDER_BOUNDSFLAG", 0, true) -- custom time range
@@ -278,8 +277,19 @@ function reaper_host.new(api)
       os.remove(file.path) -- REAPER would otherwise ask or rename
     end
 
+    -- The render project lives in a scratch file from the start, so it can be saved
+    -- without a file dialog and its tab closed without REAPER asking about changes.
+    local scratch = dirs[1] .. "/ReaperControl render.rpp"
+    local f = io.open(scratch, "wb")
+    if not f then
+      return nil, "cannot write " .. scratch
+    end
+    f:write('<REAPER_PROJECT 0.1 "7.0" 0\n>\n')
+    f:close()
+
     local previous = api.EnumProjects(-1)
     api.Main_OnCommand(41929, 0) -- File: New project tab (ignore default template)
+    api.Main_openProject("noprompt:" .. scratch)
     local proj = api.EnumProjects(-1)
     api.GetSetProjectInfo(proj, "PROJECT_SRATE", job.sample_rate, true)
     api.GetSetProjectInfo(proj, "PROJECT_SRATE_USE", 1, true)
@@ -298,16 +308,25 @@ function reaper_host.new(api)
       end
     end
 
-    -- Save to a scratch file first so closing the tab does not ask about unsaved changes.
-    -- (Without Main_SaveProjectEx, REAPER asks; answering "No" is right.)
-    local scratch = dirs[1] .. "/ReaperControl render.rpp"
-    if api.APIExists("Main_SaveProjectEx") then
-      api.Main_SaveProjectEx(proj, scratch, 0)
-    end
+    api.Main_SaveProject(proj, false) -- to the scratch file, no dialog
     api.Main_OnCommand(40860, 0) -- File: Close current project tab
     os.remove(scratch)
+    os.remove(scratch .. "-bak") -- in case REAPER keeps backups when saving over a file
     if previous then
       api.SelectProjectInstance(previous)
+    end
+
+    -- If REAPER wrote other files than asked for, say what it wrote.
+    for _, file in ipairs(job.files) do
+      local f = io.open(file.path, "rb")
+      if not f then
+        local dir = split_path(file.path)
+        local found = enumerate(api.EnumerateFiles, dir)
+        table.sort(found)
+        return nil, ("it did not write %s. The folder holds: %s"):format(
+          file.path, #found > 0 and table.concat(found, ", ") or "nothing")
+      end
+      f:close()
     end
     return true
   end

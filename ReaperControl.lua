@@ -1,6 +1,6 @@
 -- @description ReaperControl: from X32/M32 X-LIVE session recording to consistent song mixes
 -- @author ReaperControl
--- @version 0.5.1
+-- @version 0.5.4
 -- @provides
 --   [nomain] ReaperControl/channel_list.lua
 --   [nomain] ReaperControl/dependencies.lua
