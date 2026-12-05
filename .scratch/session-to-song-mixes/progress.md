@@ -12,10 +12,11 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 04 Overview project and songs | done |
 | 05 First song project | done |
 | 06 Song projects from the session template | done |
-| 07 Extract the whole session | next |
-| 08–13 | ready-for-agent, not started |
+| 07 Extract the whole session | built, waiting for the user's check in REAPER |
+| 08 Reference song and basic push | next |
+| 09–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.6.0.
+Version in `ReaperControl.lua` / `index.xml`: 0.7.1.
 
 ## How we work
 
@@ -48,3 +49,6 @@ Version in `ReaperControl.lua` / `index.xml`: 0.6.0.
 - `channel_tracks.fit(text, sample_rate, channels, items_of)` fits project text to the channel list: it matches channel tracks by ID, else by name for unknown IDs (and rewrites the ID), appends missing channels after the last track, keeps unmatched channel tracks, never removes or reorders tracks (sends use track positions), strips `<ITEM>`s, adds `items_of(channel)` lines and sets SAMPLERATE. It returns `text, { appended, by_name, unmatched }`, and `channel_tracks.describe(report)` turns that into a message. Ticket 07 (re-runs, added channels) should build on it.
 - `song_project.create(host, s, songs_result, number, { replace, open })` uses `SessionTemplate.rpp` when it exists and returns `project, report` (`report.from_template`). It refuses to replace a project that is open in a tab (`host.is_project_open`). `session_template.adopt(host, s, file)` turns an earlier session's template into this one's.
 - Confirmations in the UI are an ImGui modal (`app.songs_confirm`, `confirm_popup` in `ui/songs_tab.lua`). Long multi-step actions chain `later(...)` one step per frame to show progress (`create_next`).
+- `song_project.update(host, s, songs_result, number)` brings an existing song project up to date without touching its mix (re-extracts changed channel files, replaces only the song's own items on those tracks, appends tracks for new channels). It returns `project, report` (`report.extracted`, `report.changed`, plus the fit report). What each channel file holds is in `media/extraction.txt` (`extraction.read_record` / `write_record`).
+- `channel_tracks.update(text, channels, items_of, is_ours)` edits a song project's text in place; `channel_tracks.media_of(text, channels)` lists the files each channel track plays. Push (ticket 08 onward) should edit project text in the same line-preserving way.
+- `<session>/Songs.RPL` (`s.paths.song_list`) is rewritten by `song_project.create` and `update`; it is an SWS project list (opened with the action SWS: Open projects from list, not with File > Open project). `song_project.open_all` opens all song projects in tabs (Songs tab button). `song_project.orphans` lists folders in `Songs/` that match no song.

@@ -11,8 +11,11 @@
 --      is not in the list (e.g. a template from an earlier session whose channel list
 --      was not copied). Such a track gets the channel's ID.
 -- A channel without a track gets a new track appended after the last track. A channel
--- track without a channel is kept as it is, without audio. Tracks are never removed or
--- reordered, because sends refer to tracks by their position in the file.
+-- track without a channel is kept as it is. Tracks are never removed or reordered,
+-- because sends refer to tracks by their position in the file.
+--
+-- fit() makes a new project from a template (all items dropped); update() changes an
+-- existing song project only where asked, leaving every other line as it is.
 
 local rpp = require("ReaperControl.rpp")
 
@@ -42,24 +45,32 @@ local function split_lines(text)
 end
 
 -- The top-level tracks of the project: { first, last (line numbers of "<TRACK" and its
--- ">"), indent, name, channel_id, id_line }, plus the line closing the project.
+-- ">"), indent, name, channel_id, id_line, items = { { first, last, file } } }, plus
+-- the line closing the project.
 local function parse(lines)
   local tracks = {}
   local depth = 0
-  local track, in_ext, project_end
+  local track, item, in_ext, project_end
   for i, line in ipairs(lines) do
     local trimmed = trim(line)
     if trimmed:sub(1, 1) == "<" then
       depth = depth + 1
       if depth == 2 and starts_block(trimmed, "TRACK") then
-        track = { first = i, indent = line:match("^%s*") }
+        track = { first = i, indent = line:match("^%s*"), items = {} }
         tracks[#tracks + 1] = track
       elseif track and depth == 3 and starts_block(trimmed, "EXT") then
         in_ext = true
+      elseif track and depth == 3 and starts_block(trimmed, "ITEM") then
+        item = { first = i }
+        track.items[#track.items + 1] = item
       end
     elseif trimmed == ">" then
       if depth == 3 then
         in_ext = false
+        if item then
+          item.last = i
+          item = nil
+        end
       elseif depth == 2 and track then
         track.last = i
         track = nil
@@ -77,6 +88,11 @@ local function parse(lines)
       if t[1] == channel_tracks.CHANNEL_ID_KEY then
         track.channel_id = t[2]
         track.id_line = i
+      end
+    elseif item and depth >= 4 and not item.file then
+      local t = rpp.tokenize(line)
+      if t[1] == "FILE" then
+        item.file = t[2]
       end
     end
   end
@@ -142,20 +158,17 @@ local function append(target, lines)
   end
 end
 
--- Fits project `text` to `channels` (channel list order) for a session with
--- `sample_rate`. `items_of(channel)`, if given, returns the lines of the item block(s) a
--- channel's track gets (unindented, starting with "<ITEM"). Items already in the text
--- are removed first.
--- Returns the new text and a report:
---   { appended = { channel, ... }, by_name = { channel, ... }, unmatched = { track name, ... } }
-function channel_tracks.fit(text, sample_rate, channels, items_of)
-  local lines = split_lines(rpp.without_blocks(text, "ITEM"))
+-- Rewrites `lines`: matched channel tracks get the lines of items_of(channel) (if it
+-- returns any) after their items that `drop_item(file)` allows to be removed are taken
+-- out, channel IDs matched by name are updated, and channels without a track get one
+-- appended. `sample_rate`, if given, replaces the project's sample rate.
+local function rewrite(lines, channels, items_of, drop_item, sample_rate)
   local tracks, project_end = parse(lines)
   local by_channel, by_name = match(tracks, channels)
   local report = { appended = {}, by_name = {}, unmatched = {} }
 
-  -- Lines to insert before line n, and replacements of single lines.
-  local before, replace = {}, {}
+  -- Lines to insert before line n, lines to drop, and replacements of single lines.
+  local before, dropped, replace = {}, {}, {}
   local function insert_before(n, new)
     before[n] = before[n] or {}
     append(before[n], new)
@@ -169,8 +182,16 @@ function channel_tracks.fit(text, sample_rate, channels, items_of)
         local line = lines[track.id_line]
         replace[track.id_line] = line:match("^%s*") .. channel_tracks.CHANNEL_ID_KEY .. " " .. rpp.quote(channel.id)
       end
-      if items_of then
-        insert_before(track.last, indented(items_of(channel), track.indent .. "  "))
+      local new_items = items_of and items_of(channel)
+      if new_items then
+        for _, item in ipairs(track.items) do
+          if drop_item(item.file) then
+            for n = item.first, item.last do
+              dropped[n] = true
+            end
+          end
+        end
+        insert_before(track.last, indented(new_items, track.indent .. "  "))
       end
     elseif track.channel_id then
       report.unmatched[#report.unmatched + 1] = track.name or ""
@@ -183,8 +204,9 @@ function channel_tracks.fit(text, sample_rate, channels, items_of)
     if not by_channel[channel.id] then
       report.appended[#report.appended + 1] = channel
       append(new_tracks, indented(new_track_lines(channel), indent))
-      if items_of then
-        append(new_tracks, indented(items_of(channel), indent .. "  "))
+      local new_items = items_of and items_of(channel)
+      if new_items then
+        append(new_tracks, indented(new_items, indent .. "  "))
       end
       new_tracks[#new_tracks + 1] = indent .. ">"
     end
@@ -199,13 +221,13 @@ function channel_tracks.fit(text, sample_rate, channels, items_of)
   end
 
   local out = {}
-  local rate_set = false
+  local rate_set = not sample_rate
   for n = 1, #lines + 1 do
     if before[n] then
       append(out, before[n])
     end
     local line = lines[n]
-    if line then
+    if line and not dropped[n] then
       if replace[n] then
         line = replace[n]
       elseif not rate_set and rpp.tokenize(line)[1] == "SAMPLERATE" then
@@ -217,6 +239,45 @@ function channel_tracks.fit(text, sample_rate, channels, items_of)
     end
   end
   return table.concat(out, "\n") .. "\n", report
+end
+
+-- Fits project `text` (a session template) to `channels` (channel list order) for a
+-- session with `sample_rate`. `items_of(channel)`, if given, returns the lines of the
+-- item block(s) a channel's track gets (unindented, starting with "<ITEM"). Items
+-- already in the text are removed first.
+-- Returns the new text and a report:
+--   { appended = { channel, ... }, by_name = { channel, ... }, unmatched = { track name, ... } }
+function channel_tracks.fit(text, sample_rate, channels, items_of)
+  return rewrite(split_lines(rpp.without_blocks(text, "ITEM")), channels, items_of, nil, sample_rate)
+end
+
+-- Updates an existing song project's `text` for `channels`. Only tracks for which
+-- `items_of(channel)` returns lines change: their items whose source file `is_ours(file)`
+-- are replaced by those lines; other items stay. Channels without a track get one
+-- appended (with items_of's lines). Every other line, mix settings included, stays as
+-- it is. Returns the new text and a report as fit() does.
+function channel_tracks.update(text, channels, items_of, is_ours)
+  return rewrite(split_lines(text), channels, items_of, function(file)
+    return file ~= nil and is_ours(file)
+  end)
+end
+
+-- The source files of the items on each matched channel track of project `text`:
+-- channel ID -> { file, ... } (as written in the project, in track order).
+function channel_tracks.media_of(text, channels)
+  local tracks = parse(split_lines(text))
+  local by_channel = match(tracks, channels)
+  local media = {}
+  for id, track in pairs(by_channel) do
+    local files = {}
+    for _, item in ipairs(track.items) do
+      if item.file then
+        files[#files + 1] = item.file
+      end
+    end
+    media[id] = files
+  end
+  return media
 end
 
 local function names(channels)

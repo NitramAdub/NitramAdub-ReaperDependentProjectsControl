@@ -45,14 +45,15 @@ local function song_range(s, song)
 end
 
 -- The plan for extracting `song`'s channel files into `media_dir`:
--- { frames, segments = { { path, chunk, position, offset, frames } },
+-- { first, stop (the song's frames first .. stop - 1 of the session recording), frames,
+--   segments = { { path, chunk, position, offset, frames } },
 --   files = { { path, name, channel, inputs } } }, or nil and an error message.
 function extraction.plan(s, list, song, media_dir)
   local first, stop = song_range(s, song)
   if not first then
     return nil, stop
   end
-  local plan = { frames = stop - first, segments = {}, files = {} }
+  local plan = { first = first, stop = stop, frames = stop - first, segments = {}, files = {} }
   for _, chunk in ipairs(s.chunks) do
     local chunk_end = chunk.offset_frames + chunk.frames
     local from, to = math.max(first, chunk.offset_frames), math.min(stop, chunk_end)
@@ -168,6 +169,12 @@ local function check_file(host, s, plan, file, frames)
   return true
 end
 
+-- Whether an existing file { path, name, inputs } holds exactly what `plan` asks for,
+-- checked as a fresh render is. Returns true, or nil and an error message.
+function extraction.verify(host, s, plan, file)
+  return check_file(host, s, plan, file, frames_to_check(plan))
+end
+
 -- Renders the channel files of `plan` and checks them.
 -- Returns true, or nil and an error message.
 function extraction.run(host, s, plan)
@@ -183,6 +190,80 @@ function extraction.run(host, s, plan)
     end
   end
   return true
+end
+
+-- The extraction record ------------------------------------------------------------
+--
+-- Each song's media folder holds a record of what its channel files contain, so a
+-- re-run knows which files are still right without rendering anything:
+--   # comment
+--   version	1
+--   range	<first frame>	<stop frame>
+--   file	<channel ID>	<inputs, comma-separated>	<file name>
+
+extraction.RECORD_FILE = "extraction.txt"
+
+local RECORD_VERSION = "1"
+
+local function record_path(media_dir)
+  return path.join(media_dir, extraction.RECORD_FILE)
+end
+
+local function inputs_text(inputs)
+  local parts = {}
+  for i, input in ipairs(inputs) do
+    parts[i] = tostring(input)
+  end
+  return table.concat(parts, ",")
+end
+
+-- Writes the record of `media_dir`: the song's range (plan.first, plan.stop) and
+-- `files` = { { channel, inputs, name } }. Returns true, or nil and an error message.
+function extraction.write_record(host, media_dir, plan, files)
+  local lines = {
+    "# ReaperControl: what the channel files in this folder hold (channel ID, inputs, file)",
+    "version\t" .. RECORD_VERSION,
+    ("range\t%d\t%d"):format(plan.first, plan.stop),
+  }
+  for _, file in ipairs(files) do
+    lines[#lines + 1] = table.concat({ "file", file.channel.id, inputs_text(file.inputs), file.name }, "\t")
+  end
+  return host.write_file(record_path(media_dir), table.concat(lines, "\n") .. "\n")
+end
+
+-- The record of `media_dir`: { first, stop, files = { [channel ID] = { inputs = "1,2", name } } },
+-- or nil if there is none or it cannot be read.
+function extraction.read_record(host, media_dir)
+  local text = host.read_file(record_path(media_dir), 0, math.maxinteger)
+  if not text then
+    return nil
+  end
+  local record = { files = {} }
+  local version
+  for line in text:gmatch("[^\r\n]+") do
+    local fields = {}
+    for field in (line .. "\t"):gmatch("([^\t]*)\t") do
+      fields[#fields + 1] = field
+    end
+    if fields[1] == "version" then
+      version = fields[2]
+    elseif fields[1] == "range" then
+      record.first, record.stop = tonumber(fields[2]), tonumber(fields[3])
+    elseif fields[1] == "file" and fields[4] then
+      record.files[fields[2]] = { inputs = fields[3], name = fields[4] }
+    end
+  end
+  if version ~= RECORD_VERSION or not record.first or not record.stop then
+    return nil
+  end
+  return record
+end
+
+-- Whether the record says `channel`'s file `name` holds what `plan` asks for.
+function extraction.recorded(record, plan, channel, inputs)
+  local entry = record and record.files[channel.id]
+  return entry ~= nil and record.first == plan.first and record.stop == plan.stop
+    and entry.inputs == inputs_text(inputs)
 end
 
 return extraction

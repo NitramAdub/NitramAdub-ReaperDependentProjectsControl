@@ -67,6 +67,10 @@ function fake_host.new(options)
     add_file(file, { disk_path = disk_path })
   end
 
+  function host.remove_file(file)
+    files[path.normalize(file)] = nil
+  end
+
   function host.add_dir(dir)
     add_dir(dir)
   end
@@ -98,7 +102,7 @@ function fake_host.new(options)
     dir = path.normalize(dir)
     local names = {}
     for _, file in ipairs(file_order) do
-      if path.dirname(file) == dir then
+      if files[file] and path.dirname(file) == dir then
         names[#names + 1] = path.basename(file)
       end
     end

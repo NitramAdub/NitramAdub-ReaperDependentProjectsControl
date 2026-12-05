@@ -1,6 +1,7 @@
 -- The Songs tab: create or open the overview project, list the songs marked in it as
 -- regions, create a song's project, save the session template from it (or use an earlier
--- session's), and create all song projects from it. No logic here.
+-- session's), and extract all songs: create the missing song projects from the template
+-- and bring the existing ones up to date. No logic here.
 
 local overview = require("ReaperControl.overview")
 local songs = require("ReaperControl.songs")
@@ -87,49 +88,98 @@ local function save_template(app, song)
   end
 end
 
--- Creating all song projects: one song per step, so the progress note is drawn in between.
-local function create_next(app, run)
+-- Adds the names in `from` (a fit report) to `into`, each name once.
+local function merge(into, from)
+  for _, key in ipairs({ "appended", "by_name" }) do
+    for _, channel in ipairs(from[key]) do
+      if not into.seen[key .. channel.id] then
+        into.seen[key .. channel.id] = true
+        into[key][#into[key] + 1] = channel
+      end
+    end
+  end
+  for _, name in ipairs(from.unmatched) do
+    if not into.seen["unmatched" .. name] then
+      into.seen["unmatched" .. name] = true
+      into.unmatched[#into.unmatched + 1] = name
+    end
+  end
+end
+
+local function summary(app, run)
+  local parts = {}
+  if run.created > 0 then
+    parts[#parts + 1] = ("Created %d song project(s)."):format(run.created)
+  end
+  if run.updated > 0 then
+    parts[#parts + 1] = ("Updated %d song project(s)."):format(run.updated)
+  end
+  if run.current > 0 then
+    parts[#parts + 1] = ("%d song project(s) were already up to date."):format(run.current)
+  end
+  parts[#parts + 1] = channel_tracks.describe(run.report)
+  local orphans = song_project.orphans(app.host, app.session, run.songs_result)
+  if #orphans > 0 then
+    parts[#parts + 1] = ("These folders in Songs/ belong to no song (renamed or renumbered?): %s. Rename or delete them by hand.")
+      :format(table.concat(orphans, ", "))
+  end
+  parts[#parts + 1] = ("Press Open all song projects, or open %s with the action SWS: Open projects from list.")
+    :format(app.session.paths.song_list)
+  return table.concat(parts, " ")
+end
+
+-- Extracting all songs: one song per step, so the progress is drawn in between.
+-- Missing song projects are created; existing ones are updated (or replaced).
+local function extract_next(app, run)
   run.index = run.index + 1
   local song = run.songs[run.index]
   if not song then
+    app.songs_progress = nil
     refresh(app)
-    local parts = { ("Created %d of %d song projects from the session template."):format(run.created, #run.songs) }
-    if run.skipped > 0 then
-      parts[#parts + 1] = ("Kept %d existing."):format(run.skipped)
-    end
-    if run.report then
-      parts[#parts + 1] = channel_tracks.describe(run.report)
-    end
-    app.songs_note = table.concat(parts, " ")
+    app.songs_note = summary(app, run)
     app.songs_error = #run.errors > 0 and table.concat(run.errors, " ") or nil
     return
   end
-  later(app, ("Creating song project %d of %d: %s. REAPER may not respond for a while.")
-    :format(run.index, #run.songs, song_project.name(song)), function()
-      local project, report = song_project.create(app.host, app.session, app.songs, song.number,
-        { replace = run.replace, open = false })
+  local exists = app.song_projects[song.number]
+  app.songs_progress = { done = run.index - 1, total = #run.songs }
+  later(app, ("Song %d of %d: %s %s. REAPER may not respond for a while.")
+    :format(run.index, #run.songs, exists and not run.replace and "checking" or "creating", song_project.name(song)),
+    function()
+      local project, report
+      if exists and not run.replace then
+        project, report = song_project.update(app.host, app.session, run.songs_result, song.number)
+        if project then
+          if report.changed then
+            run.updated = run.updated + 1
+          else
+            run.current = run.current + 1
+          end
+        end
+      else
+        project, report = song_project.create(app.host, app.session, run.songs_result, song.number,
+          { replace = run.replace, open = false })
+        if project then
+          run.created = run.created + 1
+        end
+      end
       if project then
-        run.created = run.created + 1
-        run.report = run.report or report
+        merge(run.report, report)
       else
         run.errors[#run.errors + 1] = ("%s: %s"):format(song_project.name(song), report)
       end
-      create_next(app, run)
+      extract_next(app, run)
     end)
 end
 
--- replace: nil = only songs without a song project, true = all songs.
-local function create_all(app, replace)
-  local run = { songs = {}, index = 0, created = 0, skipped = 0, errors = {}, replace = replace }
-  for _, song in ipairs(app.songs.songs) do
-    if replace or not app.song_projects[song.number] then
-      run.songs[#run.songs + 1] = song
-    else
-      run.skipped = run.skipped + 1
-    end
-  end
+-- replace: true = existing song projects are made again from the session template.
+local function extract_all(app, replace)
+  local run = {
+    songs = app.songs.songs, songs_result = app.songs, index = 0, replace = replace,
+    created = 0, updated = 0, current = 0, errors = {},
+    report = { appended = {}, by_name = {}, unmatched = {}, seen = {} },
+  }
   app.songs_error = nil
-  create_next(app, run)
+  extract_next(app, run)
 end
 
 local function existing_projects(app)
@@ -249,15 +299,25 @@ end
 local function template_actions(ImGui, ctx, app)
   local busy = app.songs_pending ~= nil
   local has_template = app.has_template
-  local can_create = has_template and #app.songs.songs > 0 and #app.songs.errors == 0
+  -- Missing song projects are made from the session template, so one is needed then.
+  local missing = #existing_projects(app) < #app.songs.songs
+  local can_extract = #app.songs.songs > 0 and #app.songs.errors == 0 and (has_template or not missing)
 
-  ImGui.BeginDisabled(ctx, busy or not can_create)
-  if ImGui.Button(ctx, "Create all song projects") then
+  ImGui.BeginDisabled(ctx, busy or not can_extract)
+  if ImGui.Button(ctx, "Extract all songs") then
     if #existing_projects(app) > 0 then
-      app.songs_confirm = { kind = "create_all", existing = existing_projects(app) }
+      app.songs_confirm = { kind = "extract_all", existing = existing_projects(app) }
     else
-      create_all(app)
+      extract_all(app)
     end
+  end
+  ImGui.EndDisabled(ctx)
+  ImGui.SameLine(ctx)
+  ImGui.BeginDisabled(ctx, busy or #existing_projects(app) == 0)
+  if ImGui.Button(ctx, "Open all song projects") then
+    local count = song_project.open_all(app.host, app.session, app.songs)
+    app.songs_error = nil
+    app.songs_note = ("Opened %d song project(s) in REAPER tabs."):format(count)
   end
   ImGui.EndDisabled(ctx)
   ImGui.SameLine(ctx)
@@ -292,19 +352,20 @@ local function confirm_popup(ImGui, ctx, app)
     app.songs_confirm = nil
     ImGui.CloseCurrentPopup(ctx)
   end
-  if confirm.kind == "create_all" then
+  if confirm.kind == "extract_all" then
     ImGui.Text(ctx, ("%d song project(s) already exist:"):format(#confirm.existing))
     ImGui.Text(ctx, "  " .. table.concat(confirm.existing, "\n  "))
-    ImGui.Text(ctx, "Replacing one rewrites it from the session template: the mix in it is lost.")
-    ImGui.Text(ctx, "Song projects open in REAPER are not replaced; close their tabs first.")
-    if ImGui.Button(ctx, "Keep them") then
+    ImGui.Text(ctx, "Update: only changed channel files are extracted again and new channels get a track; the mix stays.")
+    ImGui.Text(ctx, "Replace: each is made again from the session template; the mix in it is lost.")
+    ImGui.Text(ctx, "Song projects open in REAPER are not changed; close their tabs first.")
+    if ImGui.Button(ctx, "Update them") then
       close()
-      create_all(app)
+      extract_all(app)
     end
     ImGui.SameLine(ctx)
     if ImGui.Button(ctx, "Replace them") then
       close()
-      create_all(app, true)
+      extract_all(app, true)
     end
   else
     ImGui.Text(ctx, "This session already has a session template.")
@@ -331,6 +392,10 @@ local function messages(ImGui, ctx, app)
     return
   end
   ImGui.PushTextWrapPos(ctx, 0)
+  local progress = app.songs_progress
+  if progress then
+    ImGui.ProgressBar(ctx, progress.done / progress.total, -1, 0, ("%d / %d"):format(progress.done, progress.total))
+  end
   if app.songs_error then
     ImGui.TextColored(ctx, ERROR_COLOR, app.songs_error)
   end

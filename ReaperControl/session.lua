@@ -7,8 +7,10 @@
 --     Overview.rpp        the overview project
 --     ChannelList.txt     the channel list
 --     SessionTemplate.rpp the session template (a song project without audio)
+--     Songs.RPL           project list of all song projects (opens them all in tabs)
 --     Songs/              one folder per song project:
---       NN - <song>/NN - <song>.rpp, with its channel files in media/
+--       NN - <song>/NN - <song>.rpp, with its channel files and their extraction
+--       record in media/
 --     Renders/            rendered songs
 
 local path = require("ReaperControl.path")
@@ -20,6 +22,7 @@ session.RECORDING_DIR = "Recording"
 session.OVERVIEW_FILE = "Overview.rpp"
 session.CHANNEL_LIST_FILE = "ChannelList.txt"
 session.SESSION_TEMPLATE_FILE = "SessionTemplate.rpp"
+session.SONG_LIST_FILE = "Songs.RPL"
 session.SONGS_DIR = "Songs"
 session.RENDERS_DIR = "Renders"
 
@@ -133,6 +136,7 @@ function session.open(host, dir)
       overview = path.join(dir, session.OVERVIEW_FILE),
       channel_list = path.join(dir, session.CHANNEL_LIST_FILE),
       session_template = path.join(dir, session.SESSION_TEMPLATE_FILE),
+      song_list = path.join(dir, session.SONG_LIST_FILE),
       songs = path.join(dir, session.SONGS_DIR),
       renders = path.join(dir, session.RENDERS_DIR),
     },
