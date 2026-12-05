@@ -122,6 +122,10 @@ function reaper_host.new(api)
     api.Main_openProject(file)
   end
 
+  function host.is_project_open(file)
+    return find_open_project(file) ~= nil
+  end
+
   function host.project_regions(file)
     local proj = find_open_project(file)
     if not proj then

@@ -173,6 +173,15 @@ function fake_host.new(options)
     tabs[file] = tabs[file] or { regions = {} }
   end
 
+  function host.is_project_open(file)
+    return tabs[path.normalize(file)] ~= nil
+  end
+
+  -- Test helper: the user closed the project's tab.
+  function host.close_tab(file)
+    tabs[path.normalize(file)] = nil
+  end
+
   function host.project_regions(file)
     local tab = tabs[path.normalize(file)]
     if not tab then

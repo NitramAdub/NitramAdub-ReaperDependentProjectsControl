@@ -57,6 +57,10 @@ interface.methods = {
   --   otherwise opens it in a new project tab.
   "open_project",
 
+  -- is_project_open(path) -> boolean
+  --   Whether the project file is open in any REAPER tab.
+  "is_project_open",
+
   -- project_regions(path) -> { { index, name, start_seconds, end_seconds }, ... } | nil
   --   The regions of the project file as they are in its open REAPER tab, including
   --   unsaved changes. nil if the project is not open in any tab.

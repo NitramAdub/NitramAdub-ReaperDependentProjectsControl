@@ -2,7 +2,7 @@
 
 Handoff notes for whoever picks up the next ticket. The ticket files under `issues/` hold the details, decisions and comments; this file is the short overview.
 
-## Status (2026-12-04)
+## Status (2026-12-05)
 
 | Ticket | Status |
 | --- | --- |
@@ -11,10 +11,11 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 03 Channel List | done |
 | 04 Overview project and songs | done |
 | 05 First song project | done |
-| 06 Song projects from the session template | next |
-| 07–13 | ready-for-agent, not started |
+| 06 Song projects from the session template | built, waiting for the user's check in REAPER |
+| 07 Extract the whole session | next |
+| 08–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.5.4.
+Version in `ReaperControl.lua` / `index.xml`: 0.6.0.
 
 ## How we work
 
@@ -44,3 +45,6 @@ Version in `ReaperControl.lua` / `index.xml`: 0.5.4.
 - `channel_list.load_valid(host, file, inputs, why)` is the shared "need a usable channel list" check.
 - The fake host's `render_channel_files` really copies the inputs' bytes out of the chunks; `fake_host.new({ render_fault = ... })` simulates a bad render. `wav_bytes.build{ sample = fn }` writes known sample values.
 - REAPER render facts (checked by the user): render source "Stems (selected tracks)" is RENDER_SETTINGS 3 (1 = master mix + stems, 0 = master mix; the API docs' "&2 = stems only" alone still rendered the master). A temporary project closes without a save prompt only if it was opened from a file and saved with Main_SaveProject; Main_SaveProjectEx (save a copy) leaves it unsaved. WAV format code 33 (32-bit PCM) passed the automatic check. Ticket 13 (render) reuses this.
+- `channel_tracks.fit(text, sample_rate, channels, items_of)` fits project text to the channel list: it matches channel tracks by ID, else by name for unknown IDs (and rewrites the ID), appends missing channels after the last track, keeps unmatched channel tracks, never removes or reorders tracks (sends use track positions), strips `<ITEM>`s, adds `items_of(channel)` lines and sets SAMPLERATE. It returns `text, { appended, by_name, unmatched }`, and `channel_tracks.describe(report)` turns that into a message. Ticket 07 (re-runs, added channels) should build on it.
+- `song_project.create(host, s, songs_result, number, { replace, open })` uses `SessionTemplate.rpp` when it exists and returns `project, report` (`report.from_template`). It refuses to replace a project that is open in a tab (`host.is_project_open`). `session_template.adopt(host, s, file)` turns an earlier session's template into this one's.
+- Confirmations in the UI are an ImGui modal (`app.songs_confirm`, `confirm_popup` in `ui/songs_tab.lua`). Long multi-step actions chain `later(...)` one step per frame to show progress (`create_next`).

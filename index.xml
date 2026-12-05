@@ -11,26 +11,27 @@
       <metadata>
         <description><![CDATA[Turns a multi-channel live recording from a Behringer X32/M32 (X-LIVE card) into one REAPER project per song and keeps those song mixes consistent. Requires ReaImGui (0.9 or newer) and SWS.]]></description>
       </metadata>
-      <version name="0.5.4" author="ReaperControl" time="2026-12-04T15:00:00Z">
-        <source main="main">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl.lua</source>
-        <source file="ReaperControl/channel_list.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/channel_list.lua</source>
-        <source file="ReaperControl/dependencies.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/dependencies.lua</source>
-        <source file="ReaperControl/extraction.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/extraction.lua</source>
-        <source file="ReaperControl/format.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/format.lua</source>
-        <source file="ReaperControl/overview.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/overview.lua</source>
-        <source file="ReaperControl/path.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/path.lua</source>
-        <source file="ReaperControl/rpp.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/rpp.lua</source>
-        <source file="ReaperControl/session.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/session.lua</source>
-        <source file="ReaperControl/session_template.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/session_template.lua</source>
-        <source file="ReaperControl/song_project.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/song_project.lua</source>
-        <source file="ReaperControl/songs.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/songs.lua</source>
-        <source file="ReaperControl/wav.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/wav.lua</source>
-        <source file="ReaperControl/host/interface.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/host/interface.lua</source>
-        <source file="ReaperControl/host/reaper_host.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/host/reaper_host.lua</source>
-        <source file="ReaperControl/ui/channel_list_tab.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/channel_list_tab.lua</source>
-        <source file="ReaperControl/ui/session_tab.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/session_tab.lua</source>
-        <source file="ReaperControl/ui/songs_tab.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/songs_tab.lua</source>
-        <source file="ReaperControl/ui/window.lua">https://raw.githubusercontent.com/NitramAdub/ReaperDependentProjectsControl/main/ReaperControl/ui/window.lua</source>
+      <version name="0.6.0" author="ReaperControl" time="2026-12-05T12:00:00Z">
+        <source main="main">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl.lua</source>
+        <source file="ReaperControl/channel_list.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/channel_list.lua</source>
+        <source file="ReaperControl/channel_tracks.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/channel_tracks.lua</source>
+        <source file="ReaperControl/dependencies.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/dependencies.lua</source>
+        <source file="ReaperControl/extraction.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/extraction.lua</source>
+        <source file="ReaperControl/format.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/format.lua</source>
+        <source file="ReaperControl/overview.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/overview.lua</source>
+        <source file="ReaperControl/path.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/path.lua</source>
+        <source file="ReaperControl/rpp.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/rpp.lua</source>
+        <source file="ReaperControl/session.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/session.lua</source>
+        <source file="ReaperControl/session_template.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/session_template.lua</source>
+        <source file="ReaperControl/song_project.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/song_project.lua</source>
+        <source file="ReaperControl/songs.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/songs.lua</source>
+        <source file="ReaperControl/wav.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/wav.lua</source>
+        <source file="ReaperControl/host/interface.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/host/interface.lua</source>
+        <source file="ReaperControl/host/reaper_host.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/host/reaper_host.lua</source>
+        <source file="ReaperControl/ui/channel_list_tab.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/ui/channel_list_tab.lua</source>
+        <source file="ReaperControl/ui/session_tab.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/ui/session_tab.lua</source>
+        <source file="ReaperControl/ui/songs_tab.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/ui/songs_tab.lua</source>
+        <source file="ReaperControl/ui/window.lua">https://raw.githubusercontent.com/NitramAdub/NitramAdub-ReaperDependentProjectsControl/main/ReaperControl/ui/window.lua</source>
       </version>
     </reapack>
   </category>

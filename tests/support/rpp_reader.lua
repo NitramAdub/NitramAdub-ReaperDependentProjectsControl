@@ -6,7 +6,7 @@ local rpp_reader = {}
 
 -- Returns { sample_rate, use_sample_rate, tracks = { {
 --   name, channels, master_send (false if MAINSEND 0),
---   receives = { { from_track (1-based), input (1-based, mono source), pan, volume } },
+--   receives = { { from_track (1-based), input (1-based, mono source only), pan, volume } },
 --   ext = { key = value } (the track's P_EXT values),
 --   items = { { position, length, name, file } } } } }.
 function rpp_reader.read(text)
@@ -34,12 +34,11 @@ function rpp_reader.read(text)
       track.master_send = t[2] ~= "0"
     elseif track and not item and key == "AUXRECV" then
       local source = tonumber(t[9])
-      assert(source & 1024 == 1024, "only mono-source receives are expected")
       track.receives[#track.receives + 1] = {
         from_track = tonumber(t[2]) + 1,
         volume = tonumber(t[4]),
         pan = tonumber(t[5]),
-        input = (source & 1023) + 1,
+        input = source & 1024 == 1024 and (source & 1023) + 1 or nil, -- mono sources only
         to_channels = tonumber(t[10]),
       }
     elseif key == "<ITEM" then
