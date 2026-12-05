@@ -11,7 +11,7 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 03 Channel List | done |
 | 04 Overview project and songs | done |
 | 05 First song project | done |
-| 06 Song projects from the session template | built, waiting for the user's check in REAPER |
+| 06 Song projects from the session template | done |
 | 07 Extract the whole session | next |
 | 08–13 | ready-for-agent, not started |
 

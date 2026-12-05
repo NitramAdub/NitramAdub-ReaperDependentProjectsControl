@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] One song project per song is created from the session template, named with song number and name
 - [x] All song projects have the same tracks, structure and settings as the session template
@@ -30,3 +30,5 @@ Still open (manual check in REAPER):
 - Save the session template from song 01 (with a folder, a bus with FX and a send), then press Create all song projects and choose Keep them. Every other song project should have the same tracks, structure, FX and sends, with its own audio on the channel tracks.
 - Press Create all song projects again and choose Replace them with 01 open: 01 should be refused (close its tab), the others replaced.
 - Use earlier session template: pick another session's `SessionTemplate.rpp`, check the note about name matches and appended channels, then create a song project and check that the audio sits on the right tracks.
+
+**2026-12-05 (user):** Version 0.6.0 installed through ReaPack; everything works as expected. Ticket done.
