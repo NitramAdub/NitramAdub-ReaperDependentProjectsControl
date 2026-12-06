@@ -297,7 +297,7 @@ local function confirm_popup(ImGui, ctx, app)
   ImGui.Text(ctx, ("Push %s of %d track(s)"):format(push.SETTINGS, confirm.tracks))
   ImGui.Text(ctx, ("from %s to %d song project(s)?"):format(source and source.name or "?", confirm.targets))
   ImGui.Text(ctx, "There is no undo yet: the song projects are changed in place.")
-  ImGui.Text(ctx, "The source is saved first if it is open; open targets are skipped (close their tabs).")
+  ImGui.Text(ctx, "The source is saved first if it is open. Targets open in a REAPER tab are skipped: close them first.")
   if ImGui.Button(ctx, "Push") then
     close()
     run_push(app)

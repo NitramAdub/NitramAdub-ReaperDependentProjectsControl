@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The reference song can be set and changed, and is remembered for the session
 - [x] Source, targets and tracks can be chosen; the source defaults to the reference song
@@ -35,3 +35,8 @@ Still open (manual check in REAPER):
 - Remove a track from one song project (or push from a song made before a channel was added): the summary names the skipped track.
 **2026-12-06 (user):** Check 2: a single track cannot be unticked in the Tracks list.
 **2026-12-06 (agent):** Fixed: ReaImGui's `BeginDisabled(ctx, nil)` disables (the argument defaults to true), and track entries had no `disabled` value, so every track tick box was disabled. Now a real boolean is passed. Version 0.8.1. All manual checks are still open.
+**2026-12-06 (user):** Checked in REAPER, version 0.8.1. Passed: reference song remembered and followed by the source; basic push (only ticked tracks and the pushed settings changed; volume, mute, FX and automation stayed); open source saved first and open target reported and left unchanged; missing track skipped and reported; pushing again changes nothing. Failed partly: everything arrived except the width in Stereo pan mode. The "close its tab" message is irritating: isn't saving the target enough?
+**2026-12-06 (agent):** REAPER writes the width of stereo pan mode (`PANMODE 5`) on a separate `WIDTH` line (seen in `01 - Ich  bin Josef.rpp`); dual pan (`PANMODE 6`) keeps its values in VOLPAN. Push now copies `WIDTH` too (test added; 164 tests, all passing). Saving an open target is not enough: REAPER keeps the open project in memory, so its tab would not show the push and its next save would undo it. The message now says so. Pushing to open projects is ticket 11. Version 0.8.2.
+Still open: check 3 again with 0.8.2 (stereo pan width arrives in the targets).
+**2026-12-06 (user):** Check 3 passed with 0.8.2: the width of stereo pan mode arrives in the targets. All manual checks passed.
+**2026-12-06 (agent):** Ticket done.

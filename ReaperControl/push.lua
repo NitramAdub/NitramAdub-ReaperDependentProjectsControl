@@ -10,8 +10,9 @@
 -- far (ticket 08), on channel tracks:
 --   name      NAME
 --   colour    PEAKCOL
---   pan       VOLPAN without its first field (the volume, a Song Setting), PANLAWFLAGS
---             and PANMODE: pan, width / dual pan and pan law
+--   pan       VOLPAN without its first field (the volume, a Song Setting), PANLAWFLAGS,
+--             PANMODE and WIDTH: pan, pan law, pan mode, dual pan (in VOLPAN) and the
+--             width of stereo pan mode (WIDTH, written only in that mode)
 --   polarity  IPHASE
 --   layout    LAYOUTS (theme layouts of track panel and mixer) and TRACKHEIGHT (height,
 --             folder compact state)
@@ -30,12 +31,12 @@ local push = {}
 push.SETTINGS = "pan, polarity, track name, colour and layout"
 
 -- Lines copied whole from the source track.
-local WHOLE_LINES = { "NAME", "PEAKCOL", "PANLAWFLAGS", "PANMODE", "IPHASE", "LAYOUTS", "TRACKHEIGHT" }
+local WHOLE_LINES = { "NAME", "PEAKCOL", "PANLAWFLAGS", "PANMODE", "WIDTH", "IPHASE", "LAYOUTS", "TRACKHEIGHT" }
 
 -- The order REAPER writes a track's own lines in. A line the target lacks is inserted
 -- after the nearest earlier line of this list that the target has.
 local ORDER = {
-  "NAME", "PEAKCOL", "BEAT", "AUTOMODE", "PANLAWFLAGS", "PANMODE", "VOLPAN", "MUTESOLO",
+  "NAME", "PEAKCOL", "BEAT", "AUTOMODE", "PANLAWFLAGS", "PANMODE", "WIDTH", "VOLPAN", "MUTESOLO",
   "IPHASE", "PLAYOFFS", "ISBUS", "BUSCOMP", "SHOWINMIX", "FIXEDLANES", "SEL", "REC", "VU",
   "TRACKHEIGHT", "INQ", "NCHAN", "FX", "TRACKID", "PERF", "LAYOUTS",
 }
@@ -216,7 +217,10 @@ end
 local function push_target(host, target, source_lines, chosen)
   local result = { project = target.project, name = target.name, updated = {}, missing = {} }
   if host.is_project_open(target.project) then
-    result.error = "It is open in REAPER; close its tab and push again."
+    -- REAPER keeps an open project in memory: its tab would not show the push, and its
+    -- next save would overwrite it. Pushing to open projects comes with ticket 11.
+    result.error = "It is open in a REAPER tab, which would not show the push and would undo it when saved."
+      .. " Close the tab (saving it is not enough) and push again."
     return result
   end
   local text, err = read_project(host, target.project)

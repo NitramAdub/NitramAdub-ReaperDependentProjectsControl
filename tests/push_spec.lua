@@ -271,7 +271,7 @@ describe("pushing the basic Session Settings", function()
     assert(run(t))
     local after_text = t.host.file_content(project_of("02 - Ballad"))
 
-    local pushed = { NAME = true, PEAKCOL = true, PANLAWFLAGS = true, VOLPAN = true, IPHASE = true,
+    local pushed = { NAME = true, PEAKCOL = true, PANLAWFLAGS = true, PANMODE = true, WIDTH = true, VOLPAN = true, IPHASE = true,
       TRACKHEIGHT = true, LAYOUTS = true }
     local function others(text)
       local list = {}
@@ -298,6 +298,31 @@ describe("pushing the basic Session Settings", function()
     local keys = target(t).bbbbbbbbbbbb.lines
     assert.is_nil(keys.LAYOUTS)
     assert.is_nil(keys.PANLAWFLAGS)
+  end)
+
+  it("copies the pan mode with its width (stereo pan) and its left and right pan (dual pan)", function()
+    local t = new_session()
+    -- As REAPER writes them: stereo pan (mode 5) has a WIDTH line, dual pan (mode 6)
+    -- keeps left and right in VOLPAN.
+    t.host.add_file(project_of("01 - Opener"), (project_text(SOURCE)
+      :gsub("VOLPAN 0.5 %-0.3 %-1 %-1 0.8", "PANMODE 5\n    WIDTH 0.4\n    VOLPAN 0.5 -0.44 -1 -1 1")
+      :gsub("VOLPAN 0.7 0.5 %-1 %-1 1", "PANMODE 6\n    VOLPAN 0.7 0 -1 -0.626 0.78")))
+    assert(run(t))
+
+    local kick = target(t).aaaaaaaaaaaa.lines
+    assert.are.equal("PANMODE 5", kick.PANMODE)
+    assert.are.equal("WIDTH 0.4", kick.WIDTH)
+    assert.are.equal("VOLPAN 1.2 -0.44 -1 -1 1", kick.VOLPAN)
+    local keys = target(t).bbbbbbbbbbbb.lines
+    assert.are.equal("PANMODE 6", keys.PANMODE)
+    assert.is_nil(keys.WIDTH)
+    assert.are.equal("VOLPAN 0.9 0 -1 -0.626 0.78", keys.VOLPAN)
+
+    -- Back to the default pan mode: the target loses the lines again.
+    t.host.add_file(project_of("01 - Opener"), project_text(SOURCE))
+    assert(run(t))
+    assert.is_nil(target(t).aaaaaaaaaaaa.lines.PANMODE)
+    assert.is_nil(target(t).aaaaaaaaaaaa.lines.WIDTH)
   end)
 
   it("pushes only the chosen tracks", function()
@@ -382,7 +407,7 @@ describe("pushing the basic Session Settings", function()
     local before = t.host.file_content(project_of("02 - Ballad"))
     local results = assert(run(t))
 
-    assert.matches("close its tab", results[1].error)
+    assert.matches("Close the tab", results[1].error)
     assert.are.equal(before, t.host.file_content(project_of("02 - Ballad")))
     assert.is_nil(results[2].error)
     assert.matches("02 %- Ballad: not pushed", push.describe(results))
