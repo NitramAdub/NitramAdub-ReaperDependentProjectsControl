@@ -33,3 +33,5 @@ Still open (manual check in REAPER):
 - Width and pan mode: set a track to stereo pan with width < 100 % and another to dual pan, push, and check the targets. If they did not arrive, save the source and tell me, so I can check which lines REAPER writes for them.
 - Leave one target open in a tab: it is reported as not pushed, and its file is unchanged.
 - Remove a track from one song project (or push from a song made before a channel was added): the summary names the skipped track.
+**2026-12-06 (user):** Check 2: a single track cannot be unticked in the Tracks list.
+**2026-12-06 (agent):** Fixed: ReaImGui's `BeginDisabled(ctx, nil)` disables (the argument defaults to true), and track entries had no `disabled` value, so every track tick box was disabled. Now a real boolean is passed. Version 0.8.1. All manual checks are still open.

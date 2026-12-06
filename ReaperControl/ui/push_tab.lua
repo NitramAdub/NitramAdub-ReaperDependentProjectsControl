@@ -214,7 +214,8 @@ local function tick_list(ImGui, ctx, id, title, entries, width)
   if ImGui.BeginChild(ctx, id, width, height, ImGui.ChildFlags_Border) then
     for i, e in ipairs(entries) do
       ImGui.PushID(ctx, i)
-      ImGui.BeginDisabled(ctx, e.disabled)
+      -- BeginDisabled disables when its argument is nil, so pass a real boolean.
+      ImGui.BeginDisabled(ctx, e.disabled == true)
       local changed, value = ImGui.Checkbox(ctx, e.label, e.ticked)
       if changed then
         e.set(value)

@@ -16,7 +16,7 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 08 Reference song and basic push | built, waiting for the user's check in REAPER |
 | 09–13 | ready-for-agent, not started (09 next) |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.8.0.
+Version in `ReaperControl.lua` / `index.xml`: 0.8.1.
 
 ## How we work
 
@@ -55,3 +55,4 @@ Version in `ReaperControl.lua` / `index.xml`: 0.8.0.
 - `push.lua` (ticket 08): `push.reference(host, s)` / `set_reference(host, s, name)` read and write `<session>/ReferenceSong.txt` (`s.paths.reference_song`, the song project name). `push.projects(host, s, songs_result)` lists existing song projects `{ name, project, song }`; `push.tracks(host, project)` the channel tracks `{ channel_id, name }`. `push.run(host, { source, targets, channel_ids })` saves an open source tab first, refuses open targets, and returns per target `{ project, name, updated, missing, error }`; `push.describe(results)` summarises. Ticket 09 (sends, bus tracks by name, bus/master FX), 10 (volume, FX) and 11 (backup, undo, open targets) extend `push.run`.
 - A push edits target text line by line (`channel_tracks.read(text)` returns lines and tracks with `keys = { KEY -> line }`). Pushed lines: NAME, PEAKCOL, VOLPAN fields 2+ (field 1 is volume), PANLAWFLAGS, PANMODE, IPHASE, LAYOUTS, TRACKHEIGHT; a line missing in the source is removed in the target, one missing in the target is inserted in REAPER's line order. "Trim" was dropped from Session Settings (user decision); "layout" = LAYOUTS + TRACKHEIGHT, not SHOWINMIX.
 - Real song projects (REAPER 7.86) are written with LF line endings; a default track has `VOLPAN <vol> 0 -1 -1 1` and no LAYOUTS line. Which lines REAPER writes for width and dual pan is not confirmed yet (ticket 08 manual check).
+- ReaImGui gotcha: `ImGui.BeginDisabled(ctx, x)` disables when `x` is nil (the argument defaults to true). Always pass a real boolean.
