@@ -175,13 +175,17 @@ end
 --   * a channel file whose song range or inputs changed is extracted again, and the
 --     items on its track that play the song's channel files are replaced by one item
 --     from the project start (other items stay);
---   * a channel without a track gets one appended after the last track, with its file;
+--   * a track of the session template that the project lacks is copied in at its
+--     template position (without items, receives or automation; see
+--     channel_tracks.add_missing); an added channel track gets its file;
+--   * a channel still without a track gets one appended after the last track, with its file;
 --   * nothing else in the project changes. A file still right is not rendered again.
 -- What each channel file holds is kept in the media folder's extraction record; for a
 -- song project made before there was one, the file its track plays is checked against
 -- the chunks instead.
 -- Returns the project path and a report: the fit report (see channel_tracks.update) plus
--- extracted = { channel, ... } and changed (whether anything changed), or nil and an
+-- added (see channel_tracks.add_missing), extracted = { channel, ... } and changed
+-- (whether anything changed), or nil and an
 -- error message. Refused while changes are needed and the project is open in REAPER.
 function song_project.update(host, s, songs_result, number)
   local song, paths, list, plan = prepare(host, s, songs_result, number)
@@ -192,8 +196,23 @@ function song_project.update(host, s, songs_result, number)
   if not text then
     return nil, ("%s has no song project yet."):format(song_project.name(song))
   end
+  -- Tracks of the session template that this song project lacks are added first.
+  local work, added = text, {}
+  local template, from_template = base_text(host, s)
+  if not template then
+    return nil, from_template
+  end
+  if from_template then
+    work, added = channel_tracks.add_missing(text, template, list.channels)
+  end
+  local added_channel = {}
+  for _, track in ipairs(added) do
+    if track.channel then
+      added_channel[track.channel.id] = true
+    end
+  end
   local record = extraction.read_record(host, paths.media)
-  local media = channel_tracks.media_of(text, list.channels)
+  local media = channel_tracks.media_of(work, list.channels)
 
   -- Which files are still right, and which must be extracted (keeping their names).
   local kept, todo, used = {}, {}, {}
@@ -261,13 +280,14 @@ function song_project.update(host, s, songs_result, number)
   for id, entry in pairs(redo) do
     all[id] = entry
   end
-  local new_text, report = channel_tracks.update(text, list.channels, function(channel)
-    if redo[channel.id] or not media[channel.id] then
+  local new_text, report = channel_tracks.update(work, list.channels, function(channel)
+    if redo[channel.id] or not media[channel.id] or added_channel[channel.id] then
       return item_lines(s, plan, all[channel.id])
     end
   end, function(file)
     return own_file(paths, file) ~= nil
   end)
+  report.added = added
   report.extracted = {}
   for _, entry in ipairs(todo) do
     report.extracted[#report.extracted + 1] = entry.channel

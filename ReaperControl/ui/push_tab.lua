@@ -11,7 +11,7 @@ local ERROR_COLOR = 0xFF6060FF
 local NOTE_COLOR = 0x80C0FFFF
 
 -- The state of this tab: app.push = { for_dir, projects, reference, source (project
--- path), tracks, unticked_targets = { project -> true }, unticked_tracks = { id -> true },
+-- path), tracks, unticked_targets = { project -> true }, unticked_tracks = { track key -> true },
 -- note, error, confirm, pending }.
 local function state(app)
   app.push = app.push or { unticked_targets = {}, unticked_tracks = {} }
@@ -106,8 +106,8 @@ end
 local function ticked_tracks(p)
   local ids = {}
   for _, track in ipairs(p.tracks) do
-    if not p.unticked_tracks[track.channel_id] then
-      ids[#ids + 1] = track.channel_id
+    if not p.unticked_tracks[track.key] then
+      ids[#ids + 1] = track.key
     end
   end
   return ids
@@ -137,7 +137,7 @@ local function run_push(app)
   local p = state(app)
   local targets, ids = ticked_targets(p), ticked_tracks(p)
   later(p, ("Pushing to %d song project(s)..."):format(#targets), function()
-    local results, err = push.run(app.host, { source = p.source, targets = targets, channel_ids = ids })
+    local results, err = push.run(app.host, { source = p.source, targets = targets, track_keys = ids })
     if results then
       p.note = push.describe(results)
     else
@@ -253,10 +253,10 @@ local function lists(ImGui, ctx, app)
   local tracks = {}
   for _, track in ipairs(p.tracks) do
     tracks[#tracks + 1] = {
-      label = track.name ~= "" and track.name or "(unnamed)",
-      ticked = not p.unticked_tracks[track.channel_id],
+      label = (track.name ~= "" and track.name or "(unnamed)") .. (track.kind == "bus" and " (bus)" or ""),
+      ticked = not p.unticked_tracks[track.key],
       set = function(ticked)
-        p.unticked_tracks[track.channel_id] = not ticked or nil
+        p.unticked_tracks[track.key] = not ticked or nil
       end,
     }
   end
@@ -272,7 +272,7 @@ local function push_row(ImGui, ctx, app)
   end
   ImGui.EndDisabled(ctx)
   ImGui.SameLine(ctx)
-  ImGui.TextDisabled(ctx, ("Copies %s. Volume, mute, FX and automation stay."):format(push.SETTINGS))
+  ImGui.TextDisabled(ctx, ("Copies %s. Volume, mute, channel track FX and automation stay."):format(push.SETTINGS))
 end
 
 local CONFIRM_TITLE = "Confirm##push"

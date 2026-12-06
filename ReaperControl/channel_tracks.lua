@@ -217,6 +217,24 @@ local function rewrite(lines, channels, items_of, drop_item, sample_rate)
   end
   if #new_tracks > 0 then
     if #tracks > 0 then
+      -- REAPER leaves the last folder open when its last child is the last track; the
+      -- last track then closes it, so the appended tracks are at the top level.
+      local open = 0
+      for _, track in ipairs(tracks) do
+        local n = track.keys.ISBUS
+        open = open + (n and tonumber(rpp.tokenize(lines[n])[3]) or 0)
+      end
+      if open > 0 then
+        local last = tracks[#tracks]
+        local n = last.keys.ISBUS
+        local delta = (n and tonumber(rpp.tokenize(lines[n])[3]) or 0) - open
+        local isbus = ("ISBUS %d %d"):format(delta > 0 and 1 or (delta < 0 and 2 or 0), delta)
+        if n then
+          replace[n] = lines[n]:match("^%s*") .. isbus
+        else
+          insert_before(last.first + 1, { last.indent .. "  " .. isbus })
+        end
+      end
       -- Right after the last track: before whatever follows it.
       insert_before(tracks[#tracks].last + 1, new_tracks)
     else
@@ -284,6 +302,223 @@ function channel_tracks.media_of(text, channels)
   return media
 end
 
+-- Adding missing template tracks ----------------------------------------------------
+--
+-- A track of the session template that a song project lacks (a bus added later, or a
+-- channel track deleted in that song) is copied into it at its template position: right
+-- after the song's track that matches the template track before it. Tracks are matched
+-- as Push does: channel tracks by channel, bus tracks by name (the n-th track of a name
+-- with the n-th). The copy keeps the template's settings and FX but no items, receives
+-- (AUXRECV) or envelopes, so no automation and no routing is copied: Push adds the sends.
+-- Folders: the new track gets the template's folder depth as far as the song's own
+-- folders allow; every other track keeps its depth. Sends refer to tracks by position,
+-- so every AUXRECV in the song is renumbered for the inserted tracks.
+
+-- Gives each track a key: "channel:<ID>" for a channel track of `channels`, "id:<ID>"
+-- for a channel track whose channel is not in the list, "bus:<name>#<n>" otherwise.
+local function track_keys(tracks, channels)
+  match(tracks, channels)
+  local seen = {}
+  for _, track in ipairs(tracks) do
+    if track.channel then
+      track.key = "channel:" .. track.channel.id
+    elseif track.channel_id then
+      track.key = "id:" .. track.channel_id
+    else
+      local base = "bus:" .. trim(track.name or ""):lower()
+      seen[base] = (seen[base] or 0) + 1
+      track.key = base .. "#" .. seen[base]
+    end
+  end
+end
+
+local function slice(lines, first, last)
+  local out = {}
+  for n = first, last do
+    out[#out + 1] = lines[n]
+  end
+  return out
+end
+
+-- The folder depth change of a track (ISBUS's second field), 0 if it has none.
+local function depth_change(lines, track)
+  local n = track.keys.ISBUS
+  return n and tonumber(rpp.tokenize(lines[n])[3]) or 0
+end
+
+-- An entry of the song's track list: its lines (from "<TRACK" up to the next track),
+-- the indexes of its own ISBUS and AUXRECV lines, and its folder depth change.
+local function entry_of(lines, key)
+  local entry = { lines = lines, key = key, aux = {}, delta = 0 }
+  local depth = 0
+  for i, line in ipairs(lines) do
+    local trimmed = trim(line)
+    if trimmed:sub(1, 1) == "<" then
+      depth = depth + 1
+    elseif trimmed == ">" then
+      depth = depth - 1
+    elseif depth == 1 then
+      local t = rpp.tokenize(trimmed)
+      if t[1] == "ISBUS" and not entry.isbus then
+        entry.isbus = i
+        entry.delta = tonumber(t[3]) or 0
+      elseif t[1] == "AUXRECV" then
+        entry.aux[#entry.aux + 1] = i
+      end
+    end
+  end
+  return entry
+end
+
+-- A template track's lines without items, receives and envelope blocks.
+local function copy_without_routing(lines)
+  local out = {}
+  local depth, skip = 0, 0
+  for _, line in ipairs(lines) do
+    local trimmed = trim(line)
+    local name = trimmed:match("^<(%S+)")
+    if skip > 0 then
+      if name then
+        skip = skip + 1
+      elseif trimmed == ">" then
+        skip = skip - 1
+      end
+    elseif name then
+      if depth >= 1 and (name == "ITEM" or name:match("ENV%d*$")) then
+        skip = 1
+      else
+        depth = depth + 1
+        out[#out + 1] = line
+      end
+    elseif trimmed == ">" then
+      depth = depth - 1
+      out[#out + 1] = line
+    elseif not (depth == 1 and rpp.tokenize(trimmed)[1] == "AUXRECV") then
+      out[#out + 1] = line
+    end
+  end
+  return out
+end
+
+-- Sets an entry's folder depth change, rewriting (or adding) its ISBUS line. REAPER
+-- writes "ISBUS 1 1" for a folder parent and "ISBUS 2 -n" for a track closing n folders.
+local function set_delta(entry, delta)
+  if delta == entry.delta then
+    return
+  end
+  entry.delta = delta
+  local flag = delta > 0 and 1 or (delta < 0 and 2 or 0)
+  local indent = entry.lines[1]:match("^%s*") .. "  "
+  local line = indent .. ("ISBUS %d %d"):format(flag, delta)
+  if entry.isbus then
+    entry.lines[entry.isbus] = entry.lines[entry.isbus]:match("^%s*") .. ("ISBUS %d %d"):format(flag, delta)
+  else
+    table.insert(entry.lines, 2, line)
+    entry.isbus = 2
+    for i, n in ipairs(entry.aux) do
+      entry.aux[i] = n + 1
+    end
+  end
+end
+
+-- Adds the tracks of `template_text` that song project `text` lacks (see above).
+-- Template channel tracks whose channel is not in `channels` are not added.
+-- Returns the new text (the same text if nothing is missing) and the added tracks:
+-- { { name, channel (or nil for a bus track) }, ... }.
+function channel_tracks.add_missing(text, template_text, channels)
+  local lines = split_lines(text)
+  local tracks, project_end = parse(lines)
+  local template_lines = split_lines(rpp.without_blocks(template_text, "ITEM"))
+  local template_tracks = parse(template_lines)
+  track_keys(tracks, channels)
+  track_keys(template_tracks, channels)
+
+  local head, tail, entries = {}, {}, {}
+  if #tracks == 0 then
+    local stop = project_end or (#lines + 1)
+    head, tail = slice(lines, 1, stop - 1), slice(lines, stop, #lines)
+  else
+    head = slice(lines, 1, tracks[1].first - 1)
+    for i, track in ipairs(tracks) do
+      local last = tracks[i + 1] and tracks[i + 1].first - 1 or track.last
+      local entry = entry_of(slice(lines, track.first, last), track.key)
+      entry.old = i - 1
+      entries[#entries + 1] = entry
+    end
+    tail = slice(lines, tracks[#tracks].last + 1, #lines)
+  end
+
+  local present = {}
+  for _, entry in ipairs(entries) do
+    present[entry.key] = entry
+  end
+  local added = {}
+  local anchor -- the song entry of the template track before the current one
+  local template_depth = 0 -- folder depth of the template before the current track
+  for _, track in ipairs(template_tracks) do
+    local entry = present[track.key]
+    if entry then
+      anchor = entry
+    elseif not track.key:match("^id:") then
+      local new = entry_of(copy_without_routing(slice(template_lines, track.first, track.last)), track.key)
+      local position = 1
+      if anchor then
+        local before = 0 -- folder depth before the anchor
+        for i, e in ipairs(entries) do
+          if e == anchor then
+            position = i + 1
+            break
+          end
+          before = before + e.delta
+        end
+        -- The new track's depth: the template's, but at least the depth of the song's
+        -- next track (so it never takes over that track's folder) and at most one
+        -- deeper than the anchor (whose folder it may then open). After the last track
+        -- there is no next track: REAPER leaves the last folder open when its last
+        -- child is the last track, so that depth is no lower bound; the new last track
+        -- closes every folder still open.
+        local after = before + anchor.delta
+        local is_last = entries[position] == nil
+        local depth = math.min(math.max(template_depth, is_last and 0 or after), before + 1)
+        set_delta(anchor, depth - before)
+        set_delta(new, is_last and -depth or after - depth)
+      else
+        set_delta(new, 0)
+      end
+      table.insert(entries, position, new)
+      present[track.key] = new
+      anchor = new
+      added[#added + 1] = { name = track.name or "", channel = track.channel }
+    end
+    template_depth = template_depth + depth_change(template_lines, track)
+  end
+  if #added == 0 then
+    return text, added
+  end
+
+  -- Renumber the senders of the song's receives for the inserted tracks.
+  local position_of = {}
+  for i, entry in ipairs(entries) do
+    if entry.old then
+      position_of[entry.old] = i - 1
+    end
+  end
+  local out = {}
+  append(out, head)
+  for _, entry in ipairs(entries) do
+    if entry.old then
+      for _, n in ipairs(entry.aux) do
+        entry.lines[n] = entry.lines[n]:gsub("^(%s*AUXRECV%s+)(%d+)", function(prefix, sender)
+          return prefix .. (position_of[tonumber(sender)] or sender)
+        end)
+      end
+    end
+    append(out, entry.lines)
+  end
+  append(out, tail)
+  return table.concat(out, "\n") .. "\n", added
+end
+
 -- The lines of project `text` and its top-level tracks (as parsed above), for callers
 -- that edit single lines of a track (push.lua).
 function channel_tracks.read(text)
@@ -299,7 +534,8 @@ local function names(channels)
   return table.concat(list, ", ")
 end
 
--- A short description of a fit report for the user, or nil if there is nothing to say.
+-- A short description of a fit report (with `added` from add_missing, if any) for the
+-- user, or nil if there is nothing to say.
 function channel_tracks.describe(report)
   local parts = {}
   if #report.by_name > 0 then
@@ -308,6 +544,13 @@ function channel_tracks.describe(report)
   if #report.appended > 0 then
     parts[#parts + 1] = ("Channels without a track in the template, appended at the end: %s.")
       :format(names(report.appended))
+  end
+  if report.added and #report.added > 0 then
+    local list = {}
+    for i, track in ipairs(report.added) do
+      list[i] = track.name ~= "" and track.name or "(unnamed)"
+    end
+    parts[#parts + 1] = ("Tracks of the session template added where missing: %s."):format(table.concat(list, ", "))
   end
   if #report.unmatched > 0 then
     parts[#parts + 1] = ("Template channel tracks with no channel in the channel list, kept without audio: %s.")

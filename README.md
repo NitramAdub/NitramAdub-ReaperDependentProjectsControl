@@ -41,10 +41,10 @@ Pick the session folder in the Session tab (type/paste the path, or *Browse...* 
 2. **Channel List** tab: name the channels and assign their inputs (*Add mono*, *Add stereo*, or *Copy from earlier session...*), then save.
 3. **Songs** tab: *Create overview project*, mark each song as a region in it, then press *Refresh songs*.
 4. Make one song project (*Create song project*), mix it, and *Save session template*.
-5. *Extract all songs* creates the missing song projects from the session template and updates the existing ones. *Open all song projects* opens every song in its own tab.
-6. **Push** tab: choose the reference song, then push its pan, polarity, track names, colours and layout to the other song projects (close their tabs first). Volume, mute, FX and automation are never changed.
+5. *Extract all songs* creates the missing song projects from the session template and updates the existing ones. *Open all song projects* opens every song in its own tab; the *Open* button in a song's row (or a double-click on the row) opens just that one.
+6. **Push** tab: choose the reference song, then push its pan, polarity, track names, colours, layout, sends and routing, bus FX and master FX to the other song projects (close their tabs first). Volume, mute, channel track FX and automation are never changed.
 
-After you change regions in the overview project (move a boundary, add or rename a song), press *Refresh songs* before *Extract all songs*. Extract all songs works on the song list shown in the Songs tab, and that list is read again only when you press Refresh songs or switch to the Songs tab from another tab. After you add a channel to the channel list, *Extract all songs* appends its track to every song project. Re-running extraction never changes a mix.
+After you change regions in the overview project (move a boundary, add or rename a song), press *Refresh songs* before *Extract all songs*. Extract all songs works on the song list shown in the Songs tab, and that list is read again only when you press Refresh songs or switch to the Songs tab from another tab. After you add a channel to the channel list, *Extract all songs* appends its track to every song project. To add a track to every song (for example a new bus), add it in the reference song, *Save session template* from it, then *Extract all songs*: each song project that lacks the track gets a copy at its place in the track order and folders, with the template's settings and FX but without sends or automation; then push to add the sends. A track you deleted in one song comes back this way too. Re-running extraction never changes a mix.
 
 ## Code layout
 

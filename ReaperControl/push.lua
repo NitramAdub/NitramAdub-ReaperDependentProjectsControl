@@ -1,13 +1,14 @@
 -- Push: copying Session Settings of chosen tracks from one song project (the source,
 -- usually the reference song) to other song projects of the session (the targets).
 --
--- Tracks are matched by the channel ID stored on each channel track (P_EXT), so renamed
--- or reordered tracks still match. A push never creates or removes tracks: a chosen track
+-- Tracks are matched between song projects by the channel ID stored on each channel
+-- track (P_EXT), so renamed or reordered tracks still match; bus tracks (tracks without a
+-- channel ID) are matched by name. A push never creates or removes tracks: a chosen track
 -- that a target lacks is skipped and reported.
 --
 -- A push edits the target's project text line by line, like re-extraction does: only the
--- lines holding the pushed settings change, every other line stays as it is. Pushed so
--- far (ticket 08), on channel tracks:
+-- lines holding the pushed settings change, every other line stays as it is. For each
+-- chosen track:
 --   name      NAME
 --   colour    PEAKCOL
 --   pan       VOLPAN without its first field (the volume, a Song Setting), PANLAWFLAGS,
@@ -16,33 +17,58 @@
 --   polarity  IPHASE
 --   layout    LAYOUTS (theme layouts of track panel and mixer) and TRACKHEIGHT (height,
 --             folder compact state)
--- A line the source track lacks (REAPER's default) is removed from the target track.
--- Mute (MUTESOLO), volume and automation (envelope blocks) are never changed.
+--   routing   MAINSEND (master / parent send), HWOUT (hardware outputs) and the track's
+--             sends: REAPER stores a send as an AUXRECV line on the receiving track,
+--             naming the sending track by its position. The target's sends from the
+--             track are made the same as the source's (level, pan, mute, mode, channels),
+--             each pointing at the matching receiving track of the target.
+--   bus FX    on bus tracks only: the FX chain (<FXCHAIN>) and its on/off switch (FX)
+-- The master track (chosen as "master") gets the master FX chain (<MASTERFXLIST>) and its
+-- switch (MASTER_FX).
+-- A line or block the source lacks (REAPER's default) is removed from the target.
+--
+-- Mute (MUTESOLO), volume, channel track FX and automation are never changed. Envelopes
+-- are not copied from the source; where a push would delete the target's automation (an
+-- FX chain with parameter envelopes, a send or hardware output with envelopes that the
+-- source does not have), that part of the target stays as it is and is reported.
 --
 -- The reference song is stored with the session as the name of its song project
 -- (NN - <song>) in <session>/ReferenceSong.txt.
 
 local channel_tracks = require("ReaperControl.channel_tracks")
+local rpp = require("ReaperControl.rpp")
 local song_project = require("ReaperControl.song_project")
 
 local push = {}
 
 -- What every push copies, for the user.
-push.SETTINGS = "pan, polarity, track name, colour and layout"
+push.SETTINGS = "pan, polarity, name, colour, layout, sends and routing, and bus and master FX"
+
+-- The key of the master track in push.tracks and job.track_keys.
+push.MASTER = "master"
+push.MASTER_NAME = "Master track"
 
 -- Lines copied whole from the source track.
-local WHOLE_LINES = { "NAME", "PEAKCOL", "PANLAWFLAGS", "PANMODE", "WIDTH", "IPHASE", "LAYOUTS", "TRACKHEIGHT" }
+local WHOLE_LINES = {
+  "NAME", "PEAKCOL", "PANLAWFLAGS", "PANMODE", "WIDTH", "IPHASE", "LAYOUTS", "TRACKHEIGHT", "MAINSEND",
+}
 
 -- The order REAPER writes a track's own lines in. A line the target lacks is inserted
 -- after the nearest earlier line of this list that the target has.
 local ORDER = {
   "NAME", "PEAKCOL", "BEAT", "AUTOMODE", "PANLAWFLAGS", "PANMODE", "WIDTH", "VOLPAN", "MUTESOLO",
   "IPHASE", "PLAYOFFS", "ISBUS", "BUSCOMP", "SHOWINMIX", "FIXEDLANES", "SEL", "REC", "VU",
-  "TRACKHEIGHT", "INQ", "NCHAN", "FX", "TRACKID", "PERF", "LAYOUTS",
+  "TRACKHEIGHT", "INQ", "NCHAN", "FX", "TRACKID", "PERF", "LAYOUTS", "MIDIOUT", "MAINSEND",
 }
 
 local function trim(s)
   return (s:match("^%s*(.-)%s*$"))
+end
+
+local function append(list, items)
+  for _, item in ipairs(items) do
+    list[#list + 1] = item
+  end
 end
 
 -- Reference song ----------------------------------------------------------------
@@ -67,6 +93,195 @@ function push.set_reference(host, s, name)
   return true
 end
 
+-- Reading a project -------------------------------------------------------------
+
+-- The name of the block a line opens ("<FXCHAIN" -> "FXCHAIN"), or nil.
+local function block_name(line)
+  return trim(line):match("^<(%S+)")
+end
+
+-- The line closing the block opened on line n.
+local function block_end(lines, n)
+  local depth = 0
+  for i = n, #lines do
+    local t = trim(lines[i])
+    if t:sub(1, 1) == "<" then
+      depth = depth + 1
+    elseif t == ">" then
+      depth = depth - 1
+      if depth == 0 then
+        return i
+      end
+    end
+  end
+  return #lines
+end
+
+-- Envelopes (automation) are blocks named ...ENV, such as VOLENV2, AUXVOLENV, PARMENV.
+local function is_envelope(name)
+  return name ~= nil and name:match("ENV%d*$") ~= nil
+end
+
+local function has_envelope(lines, first, last)
+  for i = first + 1, last - 1 do
+    if is_envelope(block_name(lines[i])) then
+      return true
+    end
+  end
+  return false
+end
+
+-- The lines of the block first..last without envelope blocks, each without the block's
+-- own indentation, so blocks of different projects compare equal.
+local function block_lines(lines, first, last)
+  local base = lines[first]:match("^%s*")
+  local out = {}
+  local i = first
+  while i <= last do
+    if i > first and is_envelope(block_name(lines[i])) then
+      i = block_end(lines, i) + 1
+    else
+      local line = lines[i]
+      if line:sub(1, #base) == base then
+        line = line:sub(#base + 1)
+      end
+      out[#out + 1] = (line:gsub("%s+$", ""))
+      i = i + 1
+    end
+  end
+  return out
+end
+
+local function same_lines(a, b)
+  if #a ~= #b then
+    return false
+  end
+  for i = 1, #a do
+    if a[i] ~= b[i] then
+      return false
+    end
+  end
+  return true
+end
+
+local function indented(list, indent)
+  local out = {}
+  for i, line in ipairs(list) do
+    out[i] = indent .. line
+  end
+  return out
+end
+
+-- What a push needs of a track beyond its own lines (track.keys): its sends received
+-- (AUXRECV), hardware outputs (HWOUT), each with the envelope blocks right after it, its
+-- FX chain, and its last own line.
+local function scan_track(lines, track)
+  track.aux, track.hwout = {}, {}
+  track.last_own = track.first
+  local entry
+  local i = track.first + 1
+  while i < track.last do
+    local line = lines[i]
+    local name = block_name(line)
+    if name then
+      local last = block_end(lines, i)
+      if entry and is_envelope(name) and (name:match("^AUX") or name:match("^HW")) then
+        entry.last = last
+      else
+        entry = nil
+        if name == "FXCHAIN" and not track.fxchain then
+          track.fxchain = { first = i, last = last }
+        end
+      end
+      i = last + 1
+    else
+      local tokens = rpp.tokenize(line)
+      if tokens[1] then
+        track.last_own = i
+      end
+      if tokens[1] == "AUXRECV" then
+        entry = { line = i, last = i, from = tonumber(tokens[2]) }
+        track.aux[#track.aux + 1] = entry
+      elseif tokens[1] == "HWOUT" then
+        entry = { line = i, last = i }
+        track.hwout[#track.hwout + 1] = entry
+      else
+        entry = nil
+      end
+      i = i + 1
+    end
+  end
+end
+
+-- The master track's lines in the project: { keys = { KEY -> line }, fxchain = { first,
+-- last }, first_track = line of the first "<TRACK" }.
+local function scan_master(lines)
+  local master = { keys = {} }
+  local depth = 0
+  local i = 1
+  while i <= #lines do
+    local line = lines[i]
+    local name = block_name(line)
+    if name then
+      depth = depth + 1
+      if depth == 2 then
+        if name == "TRACK" then
+          master.first_track = master.first_track or i
+        elseif name == "MASTERFXLIST" and not master.fxchain then
+          master.fxchain = { first = i, last = block_end(lines, i) }
+        end
+        i = block_end(lines, i)
+        depth = depth - 1
+      end
+    elseif trim(line) == ">" then
+      depth = depth - 1
+    elseif depth == 1 then
+      local key = rpp.tokenize(line)[1]
+      if key and not master.keys[key] then
+        master.keys[key] = i
+      end
+    end
+    i = i + 1
+  end
+  return master
+end
+
+-- Reads a project's text: its lines and tracks, each with `index` (0-based position),
+-- `kind` ("channel" or "bus") and `key` (the channel ID, or "bus:<name>" with "#n" for
+-- the n-th bus track of the same name), plus by_key.
+local function read_project_text(text)
+  local lines, tracks = channel_tracks.read(text)
+  local by_key, bus_count = {}, {}
+  for i, track in ipairs(tracks) do
+    track.index = i - 1
+    track.display = track.name or ""
+    scan_track(lines, track)
+    local key
+    if track.channel_id then
+      track.kind = "channel"
+      key = track.channel_id
+    else
+      track.kind = "bus"
+      local name = trim(track.name or ""):lower()
+      bus_count[name] = (bus_count[name] or 0) + 1
+      key = "bus:" .. name .. (bus_count[name] > 1 and ("#" .. bus_count[name]) or "")
+    end
+    if not by_key[key] then
+      track.key = key
+      by_key[key] = track
+    end
+  end
+  return { lines = lines, tracks = tracks, by_key = by_key, master = scan_master(lines) }
+end
+
+local function read_project(host, project)
+  local text = host.read_file(project, 0, math.maxinteger)
+  if not text then
+    return nil, ("Could not read %s."):format(project)
+  end
+  return read_project_text(text)
+end
+
 -- Song projects and their tracks ------------------------------------------------
 
 -- The existing song projects of the session's songs, in song order:
@@ -81,55 +296,86 @@ function push.projects(host, s, songs_result)
   return list
 end
 
--- The channel tracks of a project's text, in track order, each channel ID once.
-local function channel_tracks_of(text)
-  local lines, tracks = channel_tracks.read(text)
-  local list, by_id = {}, {}
-  for _, track in ipairs(tracks) do
-    local id = track.channel_id
-    if id and not by_id[id] then
-      by_id[id] = track
-      list[#list + 1] = track
-    end
-  end
-  return lines, list, by_id
-end
-
-local function read_project(host, project)
-  local text = host.read_file(project, 0, math.maxinteger)
-  if not text then
-    return nil, ("Could not read %s."):format(project)
-  end
-  return text
-end
-
--- The channel tracks of song project `project` as last saved, in track order:
--- { { channel_id, name }, ... }, or nil and an error message.
+-- The tracks a push can include from song project `project` as last saved: its channel
+-- and bus tracks in track order, then the master track:
+-- { { key, name, kind = "channel" | "bus" | "master", channel_id }, ... }, or nil and an
+-- error message.
 function push.tracks(host, project)
-  local text, err = read_project(host, project)
-  if not text then
+  local p, err = read_project(host, project)
+  if not p then
     return nil, err
   end
-  local _, list = channel_tracks_of(text)
-  local tracks = {}
-  for i, track in ipairs(list) do
-    tracks[i] = { channel_id = track.channel_id, name = track.name or "" }
+  local list = {}
+  for _, track in ipairs(p.tracks) do
+    if track.key then
+      list[#list + 1] = { key = track.key, name = track.display, kind = track.kind, channel_id = track.channel_id }
+    end
   end
-  return tracks
+  list[#list + 1] = { key = push.MASTER, name = push.MASTER_NAME, kind = "master" }
+  return list
 end
 
--- Pushing -----------------------------------------------------------------------
+-- Editing -----------------------------------------------------------------------
+--
+-- Edits are collected by line number of the target's original lines and applied at the
+-- end: edit.replace[n] (a line, or a list of lines), edit.drop[n], edit.after[n] (lines
+-- inserted after line n).
 
--- The source track's value of each pushed line (trimmed), or false if it lacks the line.
+local function new_edit()
+  return { replace = {}, drop = {}, after = {} }
+end
+
+local function insert_after(edit, n, list)
+  edit.after[n] = edit.after[n] or {}
+  append(edit.after[n], list)
+end
+
+local function drop_range(edit, first, last)
+  for n = first, last do
+    edit.drop[n] = true
+  end
+end
+
+local function replace_block(edit, first, last, list)
+  edit.replace[first] = list
+  drop_range(edit, first + 1, last)
+end
+
+local function apply(lines, edit)
+  local out = {}
+  for n, line in ipairs(lines) do
+    local replacement = edit.replace[n]
+    if type(replacement) == "table" then
+      append(out, replacement)
+    elseif not edit.drop[n] then
+      out[#out + 1] = replacement or line
+    end
+    append(out, edit.after[n] or {})
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+-- The indentation of a track's own lines.
+local function own_indent(lines, track)
+  for _, n in pairs(track.keys) do
+    return lines[n]:match("^%s*")
+  end
+  return track.indent .. "  "
+end
+
+-- The source track's value of each pushed own line (trimmed), or false if it lacks it.
 -- VOLPAN is kept apart: the target keeps its own first field (volume).
 local function wanted_lines(lines, track)
   local wanted = {}
-  for _, key in ipairs(WHOLE_LINES) do
+  local keys = { "VOLPAN" }
+  append(keys, WHOLE_LINES)
+  if track.kind == "bus" then
+    keys[#keys + 1] = "FX"
+  end
+  for _, key in ipairs(keys) do
     local n = track.keys[key]
     wanted[key] = n and trim(lines[n]) or false
   end
-  local n = track.keys.VOLPAN
-  wanted.VOLPAN = n and trim(lines[n]) or false
   return wanted
 end
 
@@ -142,23 +388,15 @@ local function volpan_line(source_line, current)
   end))
 end
 
--- Changes target track `track` (of `lines`) to the source's `wanted` lines. Records the
--- edits in `edit` (replace / drop / after, by line number). Returns whether anything
--- changes.
-local function edit_track(lines, track, wanted, edit)
+-- Makes the target's own lines `keys` (KEY -> line number, in a block starting on line
+-- `first`) the `wanted` ones. Returns whether anything changes.
+local function edit_own_lines(lines, keys, first, indent, wanted, edit)
   local changed = false
-  local own_indent
-  for _, n in pairs(track.keys) do
-    own_indent = lines[n]:match("^%s*")
-    break
-  end
-  own_indent = own_indent or (track.indent .. "  ")
-
   local inserts = {}
   for _, key in ipairs(ORDER) do
     local want = wanted[key]
     if want ~= nil then
-      local n = track.keys[key]
+      local n = keys[key]
       if key == "VOLPAN" and want then
         want = volpan_line(want, n and lines[n])
       end
@@ -171,19 +409,18 @@ local function edit_track(lines, track, wanted, edit)
           changed = true
         end
       elseif want then
-        inserts[#inserts + 1] = { key = key, line = own_indent .. want }
+        inserts[#inserts + 1] = { key = key, line = indent .. want }
         changed = true
       end
     end
   end
-
   for _, insert in ipairs(inserts) do
-    -- After the nearest earlier line in REAPER's order, else right after "<TRACK".
-    local at = track.first
+    -- After the nearest earlier line in REAPER's order, else right after the block start.
+    local at = first
     for i = #ORDER, 1, -1 do
       if ORDER[i] == insert.key then
         for j = i - 1, 1, -1 do
-          local n = track.keys[ORDER[j]]
+          local n = keys[ORDER[j]]
           if n then
             at = n
             break
@@ -192,30 +429,158 @@ local function edit_track(lines, track, wanted, edit)
         break
       end
     end
-    edit.after[at] = edit.after[at] or {}
-    local list = edit.after[at]
-    list[#list + 1] = insert.line
+    insert_after(edit, at, { insert.line })
   end
   return changed
 end
 
-local function apply(lines, edit)
-  local out = {}
-  for n, line in ipairs(lines) do
-    if not edit.drop[n] then
-      out[#out + 1] = edit.replace[n] or line
-    end
-    for _, extra in ipairs(edit.after[n] or {}) do
-      out[#out + 1] = extra
+-- Where new routing lines and blocks go on a target track: after its sends, hardware
+-- outputs and their envelopes, else after its master send, else after its last own line.
+local function routing_anchor(track)
+  local last = track.keys.MAINSEND or track.last_own
+  for _, list in ipairs({ track.aux, track.hwout }) do
+    for _, entry in ipairs(list) do
+      if entry.last > last then
+        last = entry.last
+      end
     end
   end
-  return table.concat(out, "\n") .. "\n"
+  return last
 end
 
+-- Makes the target's `have` entries (AUXRECV / HWOUT lines with their envelopes) the
+-- source's `want` lines, pairing them in order. A target entry with envelopes is never
+-- removed: its `label` is reported instead. Returns whether anything changes.
+local function sync_entries(lines, have, want, anchor, indent, edit, label, skipped)
+  local changed = false
+  local count = math.max(#have, #want)
+  local new = {}
+  for i = 1, count do
+    local h, w = have[i], want[i]
+    if h and w then
+      if trim(lines[h.line]) ~= w then
+        edit.replace[h.line] = lines[h.line]:match("^%s*") .. w
+        changed = true
+      end
+    elseif w then
+      new[#new + 1] = indent .. w
+    elseif h.last > h.line then
+      skipped[#skipped + 1] = ("%s: kept, it has automation in this song."):format(label)
+    else
+      edit.drop[h.line] = true
+      changed = true
+    end
+  end
+  if #new > 0 then
+    insert_after(edit, anchor, new)
+    changed = true
+  end
+  return changed
+end
+
+-- The sends from track `s` of the source, made those from track `t` of the target.
+local function sync_sends(src, s, dst, t, edit, skipped)
+  local wanted = {} -- receiving target track -> { AUXRECV line, ... }
+  for _, receiver in ipairs(src.tracks) do
+    for _, entry in ipairs(receiver.aux) do
+      if entry.from == s.index then
+        local target_receiver = receiver.key and dst.by_key[receiver.key]
+        if target_receiver then
+          wanted[target_receiver] = wanted[target_receiver] or {}
+          local line = trim(src.lines[entry.line]):gsub("^(AUXRECV%s+)%S+", "%1" .. t.index)
+          table.insert(wanted[target_receiver], line)
+        else
+          skipped[#skipped + 1] = ("%s: send to %s not pushed, this song has no such track.")
+            :format(s.display, receiver.display)
+        end
+      end
+    end
+  end
+  local changed = false
+  for _, receiver in ipairs(dst.tracks) do
+    local have = {}
+    for _, entry in ipairs(receiver.aux) do
+      if entry.from == t.index then
+        have[#have + 1] = entry
+      end
+    end
+    local want = wanted[receiver] or {}
+    if #have > 0 or #want > 0 then
+      local label = ("%s: send to %s"):format(s.display, receiver.display)
+      if sync_entries(dst.lines, have, want, routing_anchor(receiver), own_indent(dst.lines, receiver), edit, label, skipped) then
+        changed = true
+      end
+    end
+  end
+  return changed
+end
+
+local function sync_hwout(src, s, dst, t, edit, skipped)
+  local want = {}
+  for i, entry in ipairs(s.hwout) do
+    want[i] = trim(src.lines[entry.line])
+  end
+  local label = ("%s: hardware output"):format(s.display)
+  return sync_entries(dst.lines, t.hwout, want, routing_anchor(t), own_indent(dst.lines, t), edit, label, skipped)
+end
+
+-- Makes the target's FX chain block `have` (or none) the source's `want`, inserting a
+-- new block after line `anchor`. Returns whether anything changes.
+local function sync_chain(src, want, dst, have, anchor, indent, edit, label, skipped)
+  local wanted = want and block_lines(src.lines, want.first, want.last)
+  if have then
+    local current = block_lines(dst.lines, have.first, have.last)
+    if wanted and same_lines(current, wanted) then
+      return false
+    end
+    if has_envelope(dst.lines, have.first, have.last) then
+      skipped[#skipped + 1] = ("%s: FX chain kept, it has automation in this song."):format(label)
+      return false
+    end
+    if wanted then
+      replace_block(edit, have.first, have.last, indented(wanted, dst.lines[have.first]:match("^%s*")))
+    else
+      drop_range(edit, have.first, have.last)
+    end
+    return true
+  elseif wanted then
+    insert_after(edit, anchor, indented(wanted, indent))
+    return true
+  end
+  return false
+end
+
+local function push_master(src, dst, edit, skipped)
+  local wanted = { MASTER_FX = src.master.keys.MASTER_FX and trim(src.lines[src.master.keys.MASTER_FX]) or false }
+  local keys = dst.master.keys
+  local changed = false
+  local n = keys.MASTER_FX
+  if n and not wanted.MASTER_FX then
+    edit.drop[n] = true
+    changed = true
+  elseif n and trim(dst.lines[n]) ~= wanted.MASTER_FX then
+    edit.replace[n] = dst.lines[n]:match("^%s*") .. wanted.MASTER_FX
+    changed = true
+  end
+  local anchor = keys.MASTER_SEL or keys.MASTER_TRACKID or keys.MASTER_FX
+    or (dst.master.first_track and dst.master.first_track - 1) or 1
+  local indent = (keys.MASTER_SEL and dst.lines[keys.MASTER_SEL]:match("^%s*")) or "  "
+  if not n and wanted.MASTER_FX then
+    insert_after(edit, anchor, { indent .. wanted.MASTER_FX })
+    changed = true
+  end
+  if sync_chain(src, src.master.fxchain, dst, dst.master.fxchain, anchor, indent, edit, push.MASTER_NAME, skipped) then
+    changed = true
+  end
+  return changed
+end
+
+-- Pushing -----------------------------------------------------------------------
+
 -- Pushes one target. Returns { project, name, updated = { track name, ... },
--- missing = { track name, ... }, error = message | nil }.
-local function push_target(host, target, source_lines, chosen)
-  local result = { project = target.project, name = target.name, updated = {}, missing = {} }
+-- missing = { track name, ... }, skipped = { message, ... }, error = message | nil }.
+local function push_target(host, target, src, chosen)
+  local result = { project = target.project, name = target.name, updated = {}, missing = {}, skipped = {} }
   if host.is_project_open(target.project) then
     -- REAPER keeps an open project in memory: its tab would not show the push, and its
     -- next save would overwrite it. Pushing to open projects comes with ticket 11.
@@ -223,23 +588,38 @@ local function push_target(host, target, source_lines, chosen)
       .. " Close the tab (saving it is not enough) and push again."
     return result
   end
-  local text, err = read_project(host, target.project)
-  if not text then
+  local dst, err = read_project(host, target.project)
+  if not dst then
     result.error = err
     return result
   end
-  local lines, _, by_id = channel_tracks_of(text)
-  local edit = { replace = {}, drop = {}, after = {} }
-  for _, source_track in ipairs(chosen) do
-    local track = by_id[source_track.channel_id]
-    if not track then
-      result.missing[#result.missing + 1] = source_track.name or ""
-    elseif edit_track(lines, track, wanted_lines(source_lines, source_track), edit) then
-      result.updated[#result.updated + 1] = source_track.name or ""
+  local edit = new_edit()
+  for _, s in ipairs(chosen) do
+    if s == push.MASTER then
+      if push_master(src, dst, edit, result.skipped) then
+        result.updated[#result.updated + 1] = push.MASTER_NAME
+      end
+    else
+      local t = dst.by_key[s.key]
+      if not t then
+        result.missing[#result.missing + 1] = s.display
+      else
+        local changed = edit_own_lines(dst.lines, t.keys, t.first, own_indent(dst.lines, t),
+          wanted_lines(src.lines, s), edit)
+        changed = sync_sends(src, s, dst, t, edit, result.skipped) or changed
+        changed = sync_hwout(src, s, dst, t, edit, result.skipped) or changed
+        if s.kind == "bus" then
+          changed = sync_chain(src, s.fxchain, dst, t.fxchain, routing_anchor(t), own_indent(dst.lines, t),
+            edit, s.display, result.skipped) or changed
+        end
+        if changed then
+          result.updated[#result.updated + 1] = s.display
+        end
+      end
     end
   end
   if #result.updated > 0 then
-    local ok, write_err = host.write_file(target.project, apply(lines, edit))
+    local ok, write_err = host.write_file(target.project, apply(dst.lines, edit))
     if not ok then
       result.error = ("Could not write %s: %s"):format(target.project, tostring(write_err))
       result.updated = {}
@@ -252,28 +632,30 @@ end
 -- song projects `job.targets`.
 --   job.source      project path of the source song project
 --   job.targets     { { name, project }, ... } (from push.projects); the source is skipped
---   job.channel_ids the channel IDs of the source tracks to push
+--   job.track_keys  the keys (from push.tracks) of the source tracks to push, push.MASTER
+--                   for the master track
 -- If the source is open in REAPER, its tab is saved first, so what is heard is pushed.
 -- A target open in REAPER is not changed (reported as its error).
--- Returns { { project, name, updated, missing, error }, ... } in target order, or nil and
--- an error message if the source cannot be read.
+-- Returns { { project, name, updated, missing, skipped, error }, ... } in target order,
+-- or nil and an error message if the source cannot be read.
 function push.run(host, job)
   host.save_project(job.source)
-  local text, err = read_project(host, job.source)
-  if not text then
+  local src, err = read_project(host, job.source)
+  if not src then
     return nil, err
   end
-  local source_lines, _, by_id = channel_tracks_of(text)
   local chosen = {}
-  for _, id in ipairs(job.channel_ids) do
-    if by_id[id] then
-      chosen[#chosen + 1] = by_id[id]
+  for _, key in ipairs(job.track_keys) do
+    if key == push.MASTER then
+      chosen[#chosen + 1] = push.MASTER
+    elseif src.by_key[key] then
+      chosen[#chosen + 1] = src.by_key[key]
     end
   end
   local results = {}
   for _, target in ipairs(job.targets) do
     if target.project ~= job.source then
-      results[#results + 1] = push_target(host, target, source_lines, chosen)
+      results[#results + 1] = push_target(host, target, src, chosen)
     end
   end
   return results
@@ -295,7 +677,17 @@ function push.describe(results)
       if #r.missing > 0 then
         parts[#parts + 1] = ("%s has no track for: %s (skipped)."):format(r.name, table.concat(r.missing, ", "))
       end
+      for _, message in ipairs(r.skipped or {}) do
+        parts[#parts + 1] = ("%s, %s"):format(r.name, message)
+      end
     end
+  end
+  local any_missing = false
+  for _, r in ipairs(results) do
+    any_missing = any_missing or (r.missing and #r.missing > 0)
+  end
+  if any_missing then
+    parts[#parts + 1] = "To add missing tracks: Save session template from the song that has them, then Extract all songs, then push again."
   end
   table.insert(parts, 1, ("Updated %d song project(s); %d already matched."):format(updated, current))
   return table.concat(parts, " ")

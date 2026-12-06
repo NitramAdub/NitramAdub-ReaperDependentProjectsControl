@@ -98,6 +98,12 @@ local function merge(into, from)
       end
     end
   end
+  for _, track in ipairs(from.added or {}) do
+    if not into.seen["added" .. track.name] then
+      into.seen["added" .. track.name] = true
+      into.added[#into.added + 1] = track
+    end
+  end
   for _, name in ipairs(from.unmatched) do
     if not into.seen["unmatched" .. name] then
       into.seen["unmatched" .. name] = true
@@ -176,7 +182,7 @@ local function extract_all(app, replace)
   local run = {
     songs = app.songs.songs, songs_result = app.songs, index = 0, replace = replace,
     created = 0, updated = 0, current = 0, errors = {},
-    report = { appended = {}, by_name = {}, unmatched = {}, seen = {} },
+    report = { appended = {}, by_name = {}, unmatched = {}, added = {}, seen = {} },
   }
   app.songs_error = nil
   extract_next(app, run)
@@ -261,6 +267,13 @@ local function toolbar(ImGui, ctx, app)
   end
 end
 
+local function open_song(app, song)
+  local ok, err = song_project.open(app.host, app.session, song)
+  if not ok then
+    app.songs_error = err
+  end
+end
+
 -- Actions on the song selected in the table. The buttons are always there (disabled when
 -- they do not apply), so nothing moves when the selection changes.
 local function song_actions(ImGui, ctx, app)
@@ -276,10 +289,7 @@ local function song_actions(ImGui, ctx, app)
   ImGui.SameLine(ctx)
   ImGui.BeginDisabled(ctx, busy or not has_project)
   if ImGui.Button(ctx, "Open song project") then
-    local ok, err = song_project.open(app.host, app.session, song)
-    if not ok then
-      app.songs_error = err
-    end
+    open_song(app, song)
   end
   ImGui.SameLine(ctx)
   if ImGui.Button(ctx, "Save session template") then
@@ -454,8 +464,14 @@ function songs_tab.draw(ImGui, ctx, app)
       ImGui.TableNextColumn(ctx)
       -- The whole row is clickable and selects the song.
       local label = ("%02d##song%d"):format(song.number, song.number)
-      if ImGui.Selectable(ctx, label, app.selected_song == song.number, ImGui.SelectableFlags_SpanAllColumns) then
+      -- AllowOverlap lets the Open button in the last column take its own clicks.
+      local flags = ImGui.SelectableFlags_SpanAllColumns | ImGui.SelectableFlags_AllowOverlap
+        | ImGui.SelectableFlags_AllowDoubleClick
+      if ImGui.Selectable(ctx, label, app.selected_song == song.number, flags) then
         app.selected_song = song.number
+        if ImGui.IsMouseDoubleClicked(ctx, ImGui.MouseButton_Left) and app.song_projects[song.number] then
+          open_song(app, song)
+        end
       end
       ImGui.TableNextColumn(ctx)
       if song.name == "" then
@@ -471,7 +487,14 @@ function songs_tab.draw(ImGui, ctx, app)
       ImGui.Text(ctx, format.duration(song.length_seconds))
       ImGui.TableNextColumn(ctx)
       if app.song_projects[song.number] then
-        ImGui.Text(ctx, "yes")
+        ImGui.BeginDisabled(ctx, app.songs_pending ~= nil)
+        if ImGui.SmallButton(ctx, ("Open##open%d"):format(song.number)) then
+          app.selected_song = song.number
+          open_song(app, song)
+        end
+        ImGui.EndDisabled(ctx)
+      else
+        ImGui.TextDisabled(ctx, "none")
       end
     end
     ImGui.EndTable(ctx)

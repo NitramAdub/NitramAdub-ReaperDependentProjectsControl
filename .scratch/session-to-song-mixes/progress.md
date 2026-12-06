@@ -14,10 +14,11 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 06 Song projects from the session template | done |
 | 07 Extract the whole session | done |
 | 08 Reference song and basic push | done |
-| 09 Push routing and room | next |
+| 09 Push routing and room | done (follow-up: Master track at the head of the Tracks list) |
+| 09a Extract adds missing template tracks | done |
 | 10–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.8.2.
+Version in `ReaperControl.lua` / `index.xml`: 0.9.2.
 
 ## How we work
 
@@ -57,3 +58,7 @@ Version in `ReaperControl.lua` / `index.xml`: 0.8.2.
 - A push edits target text line by line (`channel_tracks.read(text)` returns lines and tracks with `keys = { KEY -> line }`). Pushed lines: NAME, PEAKCOL, VOLPAN fields 2+ (field 1 is volume), PANLAWFLAGS, PANMODE, WIDTH, IPHASE, LAYOUTS, TRACKHEIGHT; a line missing in the source is removed in the target, one missing in the target is inserted in REAPER's line order. "Trim" was dropped from Session Settings (user decision); "layout" = LAYOUTS + TRACKHEIGHT, not SHOWINMIX.
 - Real song projects (REAPER 7.86) are written with LF line endings; a default track has `VOLPAN <vol> 0 -1 -1 1` and no LAYOUTS line. Pan modes (checked in REAPER 7.86): `PANMODE 5` = stereo pan, which writes its width on a separate `WIDTH` line; `PANMODE 6` = dual pan, whose left/right pans are VOLPAN fields 4 and 5. Items also have VOLPAN lines (depth 3): never confuse them with the track's.
 - ReaImGui gotcha: `ImGui.BeginDisabled(ctx, x)` disables when `x` is nil (the argument defaults to true). Always pass a real boolean.
+- Ticket 09: `push.tracks` returns `{ key, name, kind = channel | bus | master, channel_id }`; keys are the channel ID, `bus:<lower name>` (`#n` for repeats) or `push.MASTER`; `push.run` takes `track_keys`, results carry `skipped` messages. Sends are `AUXRECV <sender position> mode vol pan mute mono phase srcch dstch panlaw midi automode name` on the receiver, followed by their envelope blocks (`AUXVOLENV` ...); push rewrites the position and keeps the envelopes. FX chains are copied without envelope blocks; anything that would delete target automation is skipped and reported. Push test helpers: `tests/support/push_projects.lua`. Ticket 10 (volume, channel FX) can reuse `sync_chain` / `block_lines` in push.lua.
+- Track structure has one owner: the session template. Push never creates tracks; Extract all songs copies template tracks a song lacks (`channel_tracks.add_missing`), placed after the template track before it, with folder depths fitted and every `AUXRECV` sender renumbered (ticket 09a). Folder depth is `ISBUS <flag> <change>`: `1 1` opens a folder, `2 -n` closes n folders, `0 0` otherwise.
+- ReaImGui table rows: a spanning Selectable needs `SelectableFlags_AllowOverlap` for a button in the same row to get clicks.
+- REAPER leaves the last folder open when its last child is the project's last track (folder depth never returns to 0). Any track added at the end must close it on the track before (09a fix), or it lands in that folder.

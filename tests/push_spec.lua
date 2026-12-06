@@ -1,43 +1,12 @@
-local fake_host = require("tests.support.fake_host")
-local wav_bytes = require("tests.support.wav_bytes")
+local push_projects = require("tests.support.push_projects")
 local session = require("ReaperControl.session")
-local overview = require("ReaperControl.overview")
-local songs = require("ReaperControl.songs")
-local song_project = require("ReaperControl.song_project")
-local channel_list = require("ReaperControl.channel_list")
 local push = require("ReaperControl.push")
 local rpp = require("ReaperControl.rpp")
 
-local SESSION_DIR = "D:/Gigs/2026-11-22_Wuerzburg"
-local OVERVIEW = SESSION_DIR .. "/Overview.rpp"
-local KEY = song_project.CHANNEL_ID_KEY
-
-local function project_of(name)
-  return ("%s/Songs/%s/%s.rpp"):format(SESSION_DIR, name, name)
-end
-
--- A song project's text: `tracks` is a list of { lines = { ... }, id = channel ID or nil,
--- blocks = { ... } (lines of nested blocks after the track's own lines) }.
-local function project_text(tracks)
-  local out = { '<REAPER_PROJECT 0.1 "7.86/win64" 1796416596 0', "  SAMPLERATE 1000 0 0" }
-  for _, t in ipairs(tracks) do
-    out[#out + 1] = "  <TRACK"
-    for _, line in ipairs(t.lines) do
-      out[#out + 1] = "    " .. line
-    end
-    for _, line in ipairs(t.blocks or {}) do
-      out[#out + 1] = "    " .. line
-    end
-    if t.id then
-      out[#out + 1] = "    <EXT"
-      out[#out + 1] = "      " .. KEY .. " " .. t.id
-      out[#out + 1] = "    >"
-    end
-    out[#out + 1] = "  >"
-  end
-  out[#out + 1] = ">"
-  return table.concat(out, "\n") .. "\n"
-end
+local SESSION_DIR = push_projects.SESSION_DIR
+local project_of = push_projects.project_of
+local project_text = push_projects.project_text
+local tracks_of = push_projects.tracks_of
 
 -- The reference song's mix: Kick and Keys are channel tracks, Drums is a bus track.
 local SOURCE = {
@@ -107,28 +76,11 @@ end
 -- A session with the songs Opener, Ballad and Closer, each with a song project:
 -- Opener holds SOURCE, the others target_tracks().
 local function new_session()
-  local host = fake_host.new()
-  host.add_file(SESSION_DIR .. "/Recording/00000001.WAV", wav_bytes.build({
-    inputs = 4, sample_rate = 1000, frames = 3000, bit_depth = 16,
-  }))
-  local s = assert(session.open(host, SESSION_DIR))
-  local list = channel_list.new()
-  channel_list.add(list, { name = "Kick", input = 1 })
-  channel_list.add(list, { name = "Keys", left = 3, right = 4 })
-  assert(channel_list.save(host, s.paths.channel_list, list))
-  assert(overview.create(host, s))
-  host.set_tab_regions(OVERVIEW, {
-    { index = 1, name = "Opener", start_seconds = 0, end_seconds = 1 },
-    { index = 2, name = "Ballad", start_seconds = 1, end_seconds = 2 },
-    { index = 3, name = "Closer", start_seconds = 2, end_seconds = 3 },
+  return push_projects.new_session({
+    ["01 - Opener"] = project_text(SOURCE),
+    ["02 - Ballad"] = project_text(target_tracks()),
+    ["03 - Closer"] = project_text(target_tracks()),
   })
-  host.add_file(project_of("01 - Opener"), project_text(SOURCE))
-  host.add_file(project_of("02 - Ballad"), project_text(target_tracks()))
-  host.add_file(project_of("03 - Closer"), project_text(target_tracks()))
-  local t = { host = host, s = s }
-  t.songs = assert(songs.read(host, s))
-  t.projects = push.projects(host, s, t.songs)
-  return t
 end
 
 local function run(t, options)
@@ -136,46 +88,8 @@ local function run(t, options)
   return push.run(t.host, {
     source = options.source or project_of("01 - Opener"),
     targets = options.targets or t.projects,
-    channel_ids = options.channel_ids or { "aaaaaaaaaaaa", "bbbbbbbbbbbb" },
+    track_keys = options.track_keys or { "aaaaaaaaaaaa", "bbbbbbbbbbbb" },
   })
-end
-
--- The own lines of each track of a project, by channel ID (or by name for bus tracks):
--- { KEY -> trimmed line }, plus `blocks`, the track's nested block lines as text.
-local function tracks_of(text)
-  local result, order = {}, {}
-  local track, depth = nil, 0
-  for line in text:gmatch("[^\n]+") do
-    local trimmed = line:match("^%s*(.-)%s*$")
-    if trimmed:sub(1, 1) == "<" then
-      depth = depth + 1
-      if depth == 2 then
-        track = { lines = {}, blocks = {} }
-      elseif track and depth >= 3 then
-        track.blocks[#track.blocks + 1] = trimmed
-      end
-    elseif trimmed == ">" then
-      if depth == 2 and track then
-        local key = track.id or rpp.tokenize(track.lines.NAME)[2]
-        result[key] = track
-        order[#order + 1] = key
-        track = nil
-      elseif track then
-        track.blocks[#track.blocks + 1] = trimmed
-      end
-      depth = depth - 1
-    elseif track and depth == 2 then
-      local k = rpp.tokenize(trimmed)[1]
-      track.lines[k] = trimmed
-    elseif track then
-      local tokens = rpp.tokenize(trimmed)
-      if tokens[1] == KEY then
-        track.id = tokens[2]
-      end
-      track.blocks[#track.blocks + 1] = trimmed
-    end
-  end
-  return result, order
 end
 
 local function target(t, name)
@@ -213,11 +127,13 @@ describe("choosing what to push", function()
     assert.are.same({ "01 - Opener", "03 - Closer" }, names)
   end)
 
-  it("lists the source's channel tracks in track order, without bus tracks", function()
+  it("lists the source's channel and bus tracks in track order, then the master track", function()
     local t = new_session()
     assert.are.same({
-      { channel_id = "bbbbbbbbbbbb", name = "Keys" },
-      { channel_id = "aaaaaaaaaaaa", name = "BD" },
+      { key = "bbbbbbbbbbbb", channel_id = "bbbbbbbbbbbb", name = "Keys", kind = "channel" },
+      { key = "bus:drums", name = "Drums", kind = "bus" },
+      { key = "aaaaaaaaaaaa", channel_id = "aaaaaaaaaaaa", name = "BD", kind = "channel" },
+      { key = push.MASTER, name = "Master track", kind = "master" },
     }, push.tracks(t.host, project_of("02 - Ballad")))
   end)
 end)
@@ -328,7 +244,7 @@ describe("pushing the basic Session Settings", function()
   it("pushes only the chosen tracks", function()
     local t = new_session()
     local before = target(t).bbbbbbbbbbbb
-    local results = assert(run(t, { channel_ids = { "aaaaaaaaaaaa" } }))
+    local results = assert(run(t, { track_keys = { "aaaaaaaaaaaa" } }))
 
     assert.are.same(before, target(t).bbbbbbbbbbbb)
     assert.are.same({ "Kick In" }, results[1].updated)
@@ -340,7 +256,7 @@ describe("pushing the basic Session Settings", function()
     t.host.add_file(project_of("02 - Ballad"), project_text({
       { id = "aaaaaaaaaaaa", lines = { 'NAME "Kick"', "NCHAN 2" } },
     }))
-    assert(run(t, { channel_ids = { "aaaaaaaaaaaa" } }))
+    assert(run(t, { track_keys = { "aaaaaaaaaaaa" } }))
 
     local kick = target(t).aaaaaaaaaaaa.lines
     assert.are.equal("VOLPAN 1 -0.3 -1 -1 0.8", kick.VOLPAN)
@@ -415,7 +331,7 @@ describe("pushing the basic Session Settings", function()
 
   it("fails when the source cannot be read", function()
     local t = new_session()
-    local results, err = push.run(t.host, { source = project_of("09 - Gone"), targets = t.projects, channel_ids = {} })
+    local results, err = push.run(t.host, { source = project_of("09 - Gone"), targets = t.projects, track_keys = {} })
     assert.is_nil(results)
     assert.matches("Could not read", err)
   end)
