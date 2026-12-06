@@ -2,7 +2,7 @@
 
 Handoff notes for whoever picks up the next ticket. The ticket files under `issues/` hold the details, decisions and comments; this file is the short overview.
 
-## Status (2026-12-05)
+## Status (2026-12-06)
 
 | Ticket | Status |
 | --- | --- |
@@ -12,11 +12,11 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 04 Overview project and songs | done |
 | 05 First song project | done |
 | 06 Song projects from the session template | done |
-| 07 Extract the whole session | built, waiting for the user's check in REAPER |
-| 08 Reference song and basic push | next |
-| 09–13 | ready-for-agent, not started |
+| 07 Extract the whole session | done |
+| 08 Reference song and basic push | built, waiting for the user's check in REAPER |
+| 09–13 | ready-for-agent, not started (09 next) |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.7.1.
+Version in `ReaperControl.lua` / `index.xml`: 0.8.0.
 
 ## How we work
 
@@ -52,3 +52,6 @@ Version in `ReaperControl.lua` / `index.xml`: 0.7.1.
 - `song_project.update(host, s, songs_result, number)` brings an existing song project up to date without touching its mix (re-extracts changed channel files, replaces only the song's own items on those tracks, appends tracks for new channels). It returns `project, report` (`report.extracted`, `report.changed`, plus the fit report). What each channel file holds is in `media/extraction.txt` (`extraction.read_record` / `write_record`).
 - `channel_tracks.update(text, channels, items_of, is_ours)` edits a song project's text in place; `channel_tracks.media_of(text, channels)` lists the files each channel track plays. Push (ticket 08 onward) should edit project text in the same line-preserving way.
 - `<session>/Songs.RPL` (`s.paths.song_list`) is rewritten by `song_project.create` and `update`; it is an SWS project list (opened with the action SWS: Open projects from list, not with File > Open project). `song_project.open_all` opens all song projects in tabs (Songs tab button). `song_project.orphans` lists folders in `Songs/` that match no song.
+- `push.lua` (ticket 08): `push.reference(host, s)` / `set_reference(host, s, name)` read and write `<session>/ReferenceSong.txt` (`s.paths.reference_song`, the song project name). `push.projects(host, s, songs_result)` lists existing song projects `{ name, project, song }`; `push.tracks(host, project)` the channel tracks `{ channel_id, name }`. `push.run(host, { source, targets, channel_ids })` saves an open source tab first, refuses open targets, and returns per target `{ project, name, updated, missing, error }`; `push.describe(results)` summarises. Ticket 09 (sends, bus tracks by name, bus/master FX), 10 (volume, FX) and 11 (backup, undo, open targets) extend `push.run`.
+- A push edits target text line by line (`channel_tracks.read(text)` returns lines and tracks with `keys = { KEY -> line }`). Pushed lines: NAME, PEAKCOL, VOLPAN fields 2+ (field 1 is volume), PANLAWFLAGS, PANMODE, IPHASE, LAYOUTS, TRACKHEIGHT; a line missing in the source is removed in the target, one missing in the target is inserted in REAPER's line order. "Trim" was dropped from Session Settings (user decision); "layout" = LAYOUTS + TRACKHEIGHT, not SHOWINMIX.
+- Real song projects (REAPER 7.86) are written with LF line endings; a default track has `VOLPAN <vol> 0 -1 -1 1` and no LAYOUTS line. Which lines REAPER writes for width and dual pan is not confirmed yet (ticket 08 manual check).

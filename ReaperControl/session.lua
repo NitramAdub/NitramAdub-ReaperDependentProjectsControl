@@ -8,6 +8,7 @@
 --     ChannelList.txt     the channel list
 --     SessionTemplate.rpp the session template (a song project without audio)
 --     Songs.RPL           project list of all song projects (opens them all in tabs)
+--     ReferenceSong.txt   the reference song's project name (NN - <song>)
 --     Songs/              one folder per song project:
 --       NN - <song>/NN - <song>.rpp, with its channel files and their extraction
 --       record in media/
@@ -23,6 +24,7 @@ session.OVERVIEW_FILE = "Overview.rpp"
 session.CHANNEL_LIST_FILE = "ChannelList.txt"
 session.SESSION_TEMPLATE_FILE = "SessionTemplate.rpp"
 session.SONG_LIST_FILE = "Songs.RPL"
+session.REFERENCE_SONG_FILE = "ReferenceSong.txt"
 session.SONGS_DIR = "Songs"
 session.RENDERS_DIR = "Renders"
 
@@ -137,6 +139,7 @@ function session.open(host, dir)
       channel_list = path.join(dir, session.CHANNEL_LIST_FILE),
       session_template = path.join(dir, session.SESSION_TEMPLATE_FILE),
       song_list = path.join(dir, session.SONG_LIST_FILE),
+      reference_song = path.join(dir, session.REFERENCE_SONG_FILE),
       songs = path.join(dir, session.SONGS_DIR),
       renders = path.join(dir, session.RENDERS_DIR),
     },

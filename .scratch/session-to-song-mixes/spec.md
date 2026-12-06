@@ -81,7 +81,7 @@ ReaperControl is a REAPER extension: Lua ReaScripts with one ReaImGui window and
 38. As a mix engineer, I want to choose which song projects a push goes to, so that I can try a change on a few songs before applying it to all.
 39. As a mix engineer, I want to choose which tracks a push includes, so that I can push one track's change without touching the others.
 40. As a mix engineer, I want every push to copy pan, so that instruments sit in the same place in every song.
-41. As a mix engineer, I want every push to copy polarity and trim, so that microphone corrections are the same in every song.
+41. As a mix engineer, I want every push to copy polarity, so that microphone corrections are the same in every song.
 42. As a mix engineer, I want every push to copy sends and routing, including send levels, so that the buses and the room are fed the same way in every song.
 43. As a mix engineer, I want every push to copy track name, colour and layout, so that every song project looks the same.
 44. As a mix engineer, I want every push to copy bus track FX and master track FX, so that the shared room of the performance is the same in every song.
@@ -144,10 +144,10 @@ ReaperControl is a REAPER extension: Lua ReaScripts with one ReaImGui window and
   - **Drift**: compares Session Settings of each song project with the reference song and reports differences by song project, track and setting.
   - **Render**: plans and runs the batch render with fixed settings and the tail, and builds the loudness and true peak report with the −3 dBTP warning.
   - **UI**: the ReaImGui window with tabs Session, Channel List, Songs, Push and Render. It holds no logic of its own.
-- **Settings groups** (see GLOSSARY): Session Settings are pan, polarity, trim, sends and routing including send levels, track name, colour and layout, bus track FX and master track FX. Song Settings are track volume (absolute) and the FX of channel tracks. Mute and automation are never pushed.
+- **Settings groups** (see GLOSSARY): Session Settings are pan (including width and pan law), polarity, sends and routing including send levels, track name, colour and layout (theme layouts and track height), bus track FX and master track FX. Song Settings are track volume (absolute) and the FX of channel tracks. Mute and automation are never pushed.
 - **Track identity**: each channel track stores its channel ID as hidden extended state on the track. Bus tracks are identified by name.
-- **Stored per session**: the channel list (as a file in the session folder) and the reference song.
-- **Folder layout**: `Recording/` holds the original chunks and is only ever read. `Overview.rpp`, the channel list file and the session template (`SessionTemplate.rpp`) sit at the top level. Each song gets `Songs/NN - <name>/NN - <name>.rpp` with a `media/` folder for its channel files. `Songs.RPL` at the top level is a REAPER project list of all song projects in song order. Renders go in `Renders/`.
+- **Stored per session**: the channel list (as a file in the session folder) and the reference song (`ReferenceSong.txt` in the session folder, holding its song project name).
+- **Folder layout**: `Recording/` holds the original chunks and is only ever read. `Overview.rpp`, the channel list file and the session template (`SessionTemplate.rpp`) sit at the top level. Each song gets `Songs/NN - <name>/NN - <name>.rpp` with a `media/` folder for its channel files. `ReferenceSong.txt` at the top level names the reference song. `Songs.RPL` at the top level is a REAPER project list of all song projects in song order. Renders go in `Renders/`.
 - **Channel files**: same sample rate and bit depth as the chunks, mono or 2-channel by channel type, covering exactly the song's region.
 - **Render settings**: 24-bit WAV, session sample rate, no normalization, project start to end plus an adjustable tail (2 s by default).
 

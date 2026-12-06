@@ -45,7 +45,8 @@ local function split_lines(text)
 end
 
 -- The top-level tracks of the project: { first, last (line numbers of "<TRACK" and its
--- ">"), indent, name, channel_id, id_line, items = { { first, last, file } } }, plus
+-- ">"), indent, name, channel_id, id_line, items = { { first, last, file } },
+-- keys = { KEY -> line number of the track's first own line starting with KEY } }, plus
 -- the line closing the project.
 local function parse(lines)
   local tracks = {}
@@ -56,7 +57,7 @@ local function parse(lines)
     if trimmed:sub(1, 1) == "<" then
       depth = depth + 1
       if depth == 2 and starts_block(trimmed, "TRACK") then
-        track = { first = i, indent = line:match("^%s*"), items = {} }
+        track = { first = i, indent = line:match("^%s*"), items = {}, keys = {} }
         tracks[#tracks + 1] = track
       elseif track and depth == 3 and starts_block(trimmed, "EXT") then
         in_ext = true
@@ -80,6 +81,9 @@ local function parse(lines)
       depth = depth - 1
     elseif track and depth == 2 then
       local t = rpp.tokenize(line)
+      if t[1] and not track.keys[t[1]] then
+        track.keys[t[1]] = i
+      end
       if t[1] == "NAME" and not track.name then
         track.name = t[2] or ""
       end
@@ -278,6 +282,13 @@ function channel_tracks.media_of(text, channels)
     media[id] = files
   end
   return media
+end
+
+-- The lines of project `text` and its top-level tracks (as parsed above), for callers
+-- that edit single lines of a track (push.lua).
+function channel_tracks.read(text)
+  local lines = split_lines(text)
+  return lines, (parse(lines))
 end
 
 local function names(channels)

@@ -4,7 +4,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Every song project gets its channel files on the tracks matched by channel ID
 - [x] Progress is shown while extraction runs
@@ -37,3 +37,6 @@ Still open (manual check in REAPER):
 **2026-12-05 (user):** `Songs.RPL` is not a file type REAPER's Open project dialog knows; opened with the action SWS: Open projects from list it works (all song projects open in tabs). Add an Open all song projects button to this ticket.
 **2026-12-05 (agent):** `.RPL` project lists are an SWS feature, not REAPER core. Added `song_project.open_all` and the Songs tab button Open all song projects (opens every existing song project in song order, each in its own tab; an open one is brought to the front). The note after Extract all songs now points to the button and to the SWS action. 145 tests, all passing. Version 0.7.1.
 Still open: the manual checks above (region move, new channel, 0.6.0 projects), and the new button.
+
+**2026-12-06 (user):** Checked in REAPER, version 0.7.1: all manual checks passed. Region move: only that song rendered, its items have the new length, and its mix is unchanged. Refresh songs has to be pressed after moving the region and before Extract all songs; that is intended, but should be mentioned in the usage description. New channel: appended with its audio in every song project, nothing else rendered. Song projects from 0.6.0: checked, record written, nothing rendered. Open all song projects: all songs open in tabs in song order.
+**2026-12-06 (agent):** Added a Usage section to `README.md`, with the note that regions are read again only on Refresh songs (or when you switch to the Songs tab). Ticket done.

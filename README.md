@@ -30,9 +30,21 @@ Pick the session folder in the Session tab (type/paste the path, or *Browse...* 
   Recording/        00000001.WAV, 00000002.WAV, ... (never modified)
   Overview.rpp      overview project
   ChannelList.txt   channel list
+  ReferenceSong.txt name of the reference song
   Songs/            song projects
   Renders/          rendered songs
 ```
+
+## Usage
+
+1. **Session** tab: pick the session folder and press *Load*.
+2. **Channel List** tab: name the channels and assign their inputs (*Add mono*, *Add stereo*, or *Copy from earlier session...*), then save.
+3. **Songs** tab: *Create overview project*, mark each song as a region in it, then press *Refresh songs*.
+4. Make one song project (*Create song project*), mix it, and *Save session template*.
+5. *Extract all songs* creates the missing song projects from the session template and updates the existing ones. *Open all song projects* opens every song in its own tab.
+6. **Push** tab: choose the reference song, then push its pan, polarity, track names, colours and layout to the other song projects (close their tabs first). Volume, mute, FX and automation are never changed.
+
+After you change regions in the overview project (move a boundary, add or rename a song), press *Refresh songs* before *Extract all songs*. Extract all songs works on the song list shown in the Songs tab, and that list is read again only when you press Refresh songs or switch to the Songs tab from another tab. After you add a channel to the channel list, *Extract all songs* appends its track to every song project. Re-running extraction never changes a mix.
 
 ## Code layout
 

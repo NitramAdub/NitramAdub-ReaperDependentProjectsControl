@@ -67,7 +67,7 @@ Copying chosen track settings from one song project to other song projects of th
 _Avoid_: Sync, copy, propagate
 
 **Session Settings**:
-The settings that are identical in every song project of a session because they define the shared sound of the performance: pan, polarity, trim, sends and routing including send levels, track name, colour and layout, bus track FX and master track FX. Every push copies them.
+The settings that are identical in every song project of a session because they define the shared sound of the performance: pan, polarity, sends and routing including send levels, track name, colour and layout (theme layouts and track height), bus track FX and master track FX. Every push copies them.
 _Avoid_: Global settings, fixed settings
 
 **Song Settings**:
