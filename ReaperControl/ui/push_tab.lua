@@ -1,6 +1,6 @@
 -- The Push tab: set the reference song, choose a source song project (the reference song
--- by default), target song projects and tracks, and push the Session Settings. No logic
--- here.
+-- by default), target song projects and tracks, tick the Song Settings (volume, channel
+-- track FX as whole chains or chosen effects), and push. No logic here.
 
 local songs = require("ReaperControl.songs")
 local push = require("ReaperControl.push")
@@ -12,9 +12,10 @@ local NOTE_COLOR = 0x80C0FFFF
 
 -- The state of this tab: app.push = { for_dir, projects, reference, source (project
 -- path), tracks, unticked_targets = { project -> true }, unticked_tracks = { track key -> true },
--- note, error, confirm, pending }.
+-- volume, channel_fx ("off" | "chain" | "effects"), ticked_effects = { track key ->
+-- { effect key -> true } }, note, error, confirm, pending }. Song Settings start unticked.
 local function state(app)
-  app.push = app.push or { unticked_targets = {}, unticked_tracks = {} }
+  app.push = app.push or { unticked_targets = {}, unticked_tracks = {}, ticked_effects = {}, channel_fx = "off" }
   return app.push
 end
 
@@ -113,6 +114,55 @@ local function ticked_tracks(p)
   return ids
 end
 
+-- The chosen effects of the ticked channel tracks, as push.run takes them, and their count.
+local function ticked_effects(p)
+  local map, count = {}, 0
+  for _, track in ipairs(p.tracks) do
+    local ticked = p.ticked_effects[track.key]
+    if track.effects and ticked and not p.unticked_tracks[track.key] then
+      local list = {}
+      for _, effect in ipairs(track.effects) do
+        if ticked[effect.key] then
+          list[#list + 1] = effect.key
+        end
+      end
+      if #list > 0 then
+        map[track.key] = list
+        count = count + #list
+      end
+    end
+  end
+  return map, count
+end
+
+-- What the push copies besides the Session Settings, for the user.
+local function song_settings_text(p)
+  local parts = {}
+  if p.volume then
+    parts[#parts + 1] = "volume"
+  end
+  if p.channel_fx == "chain" then
+    parts[#parts + 1] = "whole channel track FX chains"
+  elseif p.channel_fx == "effects" then
+    local _, count = ticked_effects(p)
+    parts[#parts + 1] = ("%d chosen channel track effect(s)"):format(count)
+  end
+  return table.concat(parts, " and ")
+end
+
+local function stays_text(p)
+  local stays = { "mute" }
+  if not p.volume then
+    table.insert(stays, 1, "volume")
+  end
+  if p.channel_fx == "off" then
+    stays[#stays + 1] = "channel track FX"
+  end
+  stays[#stays + 1] = "automation"
+  local text = table.concat(stays, ", ")
+  return (text:gsub("^%l", string.upper):gsub(", automation$", " and automation")) .. " stay."
+end
+
 -- Long actions run one frame after the click, so their note is on screen while REAPER
 -- is busy.
 local function later(p, note, action)
@@ -136,8 +186,13 @@ end
 local function run_push(app)
   local p = state(app)
   local targets, ids = ticked_targets(p), ticked_tracks(p)
+  local effects = ticked_effects(p)
+  local job = {
+    source = p.source, targets = targets, track_keys = ids, volume = p.volume == true,
+    channel_fx = p.channel_fx ~= "off" and p.channel_fx or nil, effects = effects,
+  }
   later(p, ("Pushing to %d song project(s)..."):format(#targets), function()
-    local results, err = push.run(app.host, { source = p.source, targets = targets, track_keys = ids })
+    local results, err = push.run(app.host, job)
     if results then
       p.note = push.describe(results)
     else
@@ -233,7 +288,7 @@ end
 
 local function lists(ImGui, ctx, app)
   local p = state(app)
-  local width = (ImGui.GetContentRegionAvail(ctx) - ImGui.GetStyleVar(ctx, ImGui.StyleVar_ItemSpacing)) / 2
+  local width = (ImGui.GetContentRegionAvail(ctx) - 2 * ImGui.GetStyleVar(ctx, ImGui.StyleVar_ItemSpacing)) / 3
 
   local targets = {}
   for _, project in ipairs(p.projects) do
@@ -261,6 +316,28 @@ local function lists(ImGui, ctx, app)
     }
   end
   tick_list(ImGui, ctx, "tracks", "Tracks", tracks, width)
+
+  -- The effects of the ticked channel tracks, for "chosen effects".
+  ImGui.SameLine(ctx)
+  local choosing = p.channel_fx == "effects"
+  local effects = {}
+  for _, track in ipairs(p.tracks) do
+    if track.effects and not p.unticked_tracks[track.key] then
+      for _, effect in ipairs(track.effects) do
+        local ticked = p.ticked_effects[track.key] or {}
+        effects[#effects + 1] = {
+          label = ("%s: %s"):format(track.name ~= "" and track.name or "(unnamed)", effect.name),
+          ticked = ticked[effect.key] == true,
+          disabled = not choosing,
+          set = function(value)
+            p.ticked_effects[track.key] = p.ticked_effects[track.key] or {}
+            p.ticked_effects[track.key][effect.key] = value or nil
+          end,
+        }
+      end
+    end
+  end
+  tick_list(ImGui, ctx, "effects", "Effects", effects, width)
 end
 
 local function push_row(ImGui, ctx, app)
@@ -272,7 +349,27 @@ local function push_row(ImGui, ctx, app)
   end
   ImGui.EndDisabled(ctx)
   ImGui.SameLine(ctx)
-  ImGui.TextDisabled(ctx, ("Copies %s. Volume, mute, channel track FX and automation stay."):format(push.SETTINGS))
+  local extra = song_settings_text(p)
+  ImGui.TextDisabled(ctx, ("Copies %s%s. %s"):format(push.SETTINGS, extra ~= "" and (", " .. extra) or "", stays_text(p)))
+end
+
+-- The Song Settings: pushed only when ticked.
+local function song_settings_row(ImGui, ctx, app)
+  local p = state(app)
+  ImGui.Text(ctx, "Also push:")
+  ImGui.SameLine(ctx)
+  local changed, value = ImGui.Checkbox(ctx, "Volume", p.volume == true)
+  if changed then
+    p.volume = value
+  end
+  ImGui.SameLine(ctx)
+  ImGui.Text(ctx, "   Channel track FX:")
+  for _, option in ipairs({ { "off", "no" }, { "chain", "whole chain" }, { "effects", "chosen effects (tick them under Effects)" } }) do
+    ImGui.SameLine(ctx)
+    if ImGui.RadioButton(ctx, option[2] .. "##channel_fx", p.channel_fx == option[1]) then
+      p.channel_fx = option[1]
+    end
+  end
 end
 
 local CONFIRM_TITLE = "Confirm##push"
@@ -294,7 +391,8 @@ local function confirm_popup(ImGui, ctx, app)
     ImGui.CloseCurrentPopup(ctx)
   end
   local source = project_at(p, p.source)
-  ImGui.Text(ctx, ("Push %s of %d track(s)"):format(push.SETTINGS, confirm.tracks))
+  local extra = song_settings_text(p)
+  ImGui.Text(ctx, ("Push %s%s of %d track(s)"):format(push.SETTINGS, extra ~= "" and (", " .. extra) or "", confirm.tracks))
   ImGui.Text(ctx, ("from %s to %d song project(s)?"):format(source and source.name or "?", confirm.targets))
   ImGui.Text(ctx, "There is no undo yet: the song projects are changed in place.")
   ImGui.Text(ctx, "The source is saved first if it is open. Targets open in a REAPER tab are skipped: close them first.")
@@ -348,6 +446,7 @@ function push_tab.draw(ImGui, ctx, app)
   run_pending(p)
 
   reference_row(ImGui, ctx, app)
+  song_settings_row(ImGui, ctx, app)
   push_row(ImGui, ctx, app)
   confirm_popup(ImGui, ctx, app)
   ImGui.Spacing(ctx)

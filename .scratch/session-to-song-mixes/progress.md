@@ -2,7 +2,7 @@
 
 Handoff notes for whoever picks up the next ticket. The ticket files under `issues/` hold the details, decisions and comments; this file is the short overview.
 
-## Status (2026-12-06)
+## Status (2026-12-08)
 
 | Ticket | Status |
 | --- | --- |
@@ -14,11 +14,12 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 06 Song projects from the session template | done |
 | 07 Extract the whole session | done |
 | 08 Reference song and basic push | done |
-| 09 Push routing and room | done (follow-up: Master track at the head of the Tracks list) |
+| 09 Push routing and room | done (follow-up done in 0.10.0: Master track at the head of the Tracks list) |
 | 09a Extract adds missing template tracks | done |
-| 10–13 | ready-for-agent, not started |
+| 10 Push Song Settings | done (0.10.0) |
+| 11–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.9.2.
+Version in `ReaperControl.lua` / `index.xml`: 0.10.0.
 
 ## How we work
 
@@ -62,3 +63,4 @@ Version in `ReaperControl.lua` / `index.xml`: 0.9.2.
 - Track structure has one owner: the session template. Push never creates tracks; Extract all songs copies template tracks a song lacks (`channel_tracks.add_missing`), placed after the template track before it, with folder depths fitted and every `AUXRECV` sender renumbered (ticket 09a). Folder depth is `ISBUS <flag> <change>`: `1 1` opens a folder, `2 -n` closes n folders, `0 0` otherwise.
 - ReaImGui table rows: a spanning Selectable needs `SelectableFlags_AllowOverlap` for a button in the same row to get clicks.
 - REAPER leaves the last folder open when its last child is the project's last track (folder depth never returns to 0). Any track added at the end must close it on the track before (09a fix), or it lands in that folder.
+- Ticket 10: `push.run` job also takes `volume`, `channel_fx` (nil | "chain" | "effects") and `effects` (`{ track key -> { effect key } }`); `push.tracks` puts the master first and gives channel tracks `effects = { { key, name } }`. An FX chain entry runs from `BYPASS` to the next `BYPASS` (`read_chain` in push.lua); effect key = renamed name, else the plugin name from the plugin line (VST custom name is token 5, JS token 3, CLAP token 4), `#n` for repeats. Master volume is `MASTER_VOLUME` field 1.

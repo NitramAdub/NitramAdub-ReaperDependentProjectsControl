@@ -127,13 +127,14 @@ describe("choosing what to push", function()
     assert.are.same({ "01 - Opener", "03 - Closer" }, names)
   end)
 
-  it("lists the source's channel and bus tracks in track order, then the master track", function()
+  it("lists the master track, then the source's channel and bus tracks in track order", function()
     local t = new_session()
     assert.are.same({
-      { key = "bbbbbbbbbbbb", channel_id = "bbbbbbbbbbbb", name = "Keys", kind = "channel" },
-      { key = "bus:drums", name = "Drums", kind = "bus" },
-      { key = "aaaaaaaaaaaa", channel_id = "aaaaaaaaaaaa", name = "BD", kind = "channel" },
       { key = push.MASTER, name = "Master track", kind = "master" },
+      { key = "bbbbbbbbbbbb", channel_id = "bbbbbbbbbbbb", name = "Keys", kind = "channel", effects = {} },
+      { key = "bus:drums", name = "Drums", kind = "bus" },
+      { key = "aaaaaaaaaaaa", channel_id = "aaaaaaaaaaaa", name = "BD", kind = "channel",
+        effects = { { key = "VST: ReaComp (Cockos)", name = "ReaComp (Cockos)" } } },
     }, push.tracks(t.host, project_of("02 - Ballad")))
   end)
 end)

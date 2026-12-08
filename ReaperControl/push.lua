@@ -27,10 +27,20 @@
 -- switch (MASTER_FX).
 -- A line or block the source lacks (REAPER's default) is removed from the target.
 --
--- Mute (MUTESOLO), volume, channel track FX and automation are never changed. Envelopes
+-- Song Settings are pushed only when chosen (job.volume, job.channel_fx):
+--   volume    the absolute fader value: VOLPAN field 1 of every chosen track, and
+--             MASTER_VOLUME field 1 when the master track is chosen
+--   channel FX on channel tracks only, either the whole chain ("chain": <FXCHAIN> and FX,
+--             replacing the target's chain), or chosen effects ("effects"): each replaces
+--             the effect of the same name in the target's chain (the name it shows in
+--             REAPER, renamed or not; repeated names pair in order), or is inserted at its
+--             position in the source chain if the target has none.
+--
+-- Mute (MUTESOLO) and automation are never changed, nor volume and channel track FX
+-- unless chosen. Envelopes
 -- are not copied from the source; where a push would delete the target's automation (an
--- FX chain with parameter envelopes, a send or hardware output with envelopes that the
--- source does not have), that part of the target stays as it is and is reported.
+-- FX chain or effect with parameter envelopes, a send or hardware output with envelopes
+-- that the source does not have), that part of the target stays as it is and is reported.
 --
 -- The reference song is stored with the session as the name of its song project
 -- (NN - <song>) in <session>/ReferenceSong.txt.
@@ -139,6 +149,99 @@ local function block_lines(lines, first, last)
   local i = first
   while i <= last do
     if i > first and is_envelope(block_name(lines[i])) then
+      i = block_end(lines, i) + 1
+    else
+      local line = lines[i]
+      if line:sub(1, #base) == base then
+        line = line:sub(#base + 1)
+      end
+      out[#out + 1] = (line:gsub("%s+$", ""))
+      i = i + 1
+    end
+  end
+  return out
+end
+
+-- Effects in an FX chain -----------------------------------------------------------
+--
+-- REAPER writes each effect of a chain as BYPASS, the plugin block (<VST, <JS, <CLAP ...),
+-- then lines such as FLOATPOS and FXID, its parameter envelopes and WAK. Lines before the
+-- first effect (SHOW, LASTSEL, DOCKED ...) belong to the chain.
+
+-- The name an effect shows in REAPER, from its plugin block's first line: the name it was
+-- renamed to, else the plugin's name. Returns the name to match by and the one to show.
+local function effect_name(line)
+  local tokens = rpp.tokenize(trim(line))
+  local format = tokens[1]:sub(2)
+  local plugin = tokens[2] or format
+  local custom = format == "VST" and tokens[5] or format == "JS" and tokens[3]
+    or format == "CLAP" and tokens[4] or nil
+  if custom and custom ~= "" then
+    return custom, custom
+  end
+  return plugin, (plugin:gsub("^%w+:%s*", ""))
+end
+
+-- The effects of the chain block `chain` ({ first, last }): { header = { first, last }
+-- (lines before the first effect), entries = { { first, last, key, name }, ... } }. An
+-- effect's key is its name to match by, with "#n" for the n-th effect of the same name.
+local function read_chain(lines, chain)
+  -- Each effect starts at its BYPASS line; in a chain without any, at its plugin block.
+  local by_bypass = false
+  for i = chain.first + 1, chain.last - 1 do
+    if trim(lines[i]):match("^BYPASS%s") then
+      by_bypass = true
+      break
+    end
+  end
+  local entries = {}
+  local entry
+  local i = chain.first + 1
+  while i < chain.last do
+    local name = block_name(lines[i])
+    local plugin = name ~= nil and not is_envelope(name)
+    local starts
+    if by_bypass then
+      starts = name == nil and trim(lines[i]):match("^BYPASS%s") ~= nil
+    else
+      starts = plugin
+    end
+    if starts then
+      if entry then
+        entry.last = i - 1
+      end
+      entry = { first = i }
+      entries[#entries + 1] = entry
+    end
+    if name then
+      if entry and plugin and not entry.name then
+        entry.match, entry.name = effect_name(lines[i])
+      end
+      i = block_end(lines, i) + 1
+    else
+      i = i + 1
+    end
+  end
+  if entry then
+    entry.last = chain.last - 1
+  end
+  local count = {}
+  for _, e in ipairs(entries) do
+    e.match = e.match or ""
+    e.name = e.name or "(unknown effect)"
+    count[e.match] = (count[e.match] or 0) + 1
+    e.key = e.match .. (count[e.match] > 1 and ("#" .. count[e.match]) or "")
+  end
+  local header_last = entries[1] and entries[1].first - 1 or chain.last - 1
+  return { header = { first = chain.first + 1, last = header_last }, entries = entries }
+end
+
+-- The lines first..last without envelope blocks, without the indentation `base`.
+local function plain_lines(lines, first, last, base)
+  local out = {}
+  local i = first
+  while i <= last do
+    if is_envelope(block_name(lines[i])) then
       i = block_end(lines, i) + 1
     else
       local line = lines[i]
@@ -296,22 +399,31 @@ function push.projects(host, s, songs_result)
   return list
 end
 
--- The tracks a push can include from song project `project` as last saved: its channel
--- and bus tracks in track order, then the master track:
--- { { key, name, kind = "channel" | "bus" | "master", channel_id }, ... }, or nil and an
--- error message.
+-- The tracks a push can include from song project `project` as last saved: the master
+-- track, then its channel and bus tracks in track order:
+-- { { key, name, kind = "channel" | "bus" | "master", channel_id, effects }, ... }, or nil
+-- and an error message. Channel tracks list their effects in chain order, for pushing
+-- chosen effects: effects = { { key, name }, ... }.
 function push.tracks(host, project)
   local p, err = read_project(host, project)
   if not p then
     return nil, err
   end
-  local list = {}
+  local list = { { key = push.MASTER, name = push.MASTER_NAME, kind = "master" } }
   for _, track in ipairs(p.tracks) do
     if track.key then
-      list[#list + 1] = { key = track.key, name = track.display, kind = track.kind, channel_id = track.channel_id }
+      local entry = { key = track.key, name = track.display, kind = track.kind, channel_id = track.channel_id }
+      if track.kind == "channel" then
+        entry.effects = {}
+        if track.fxchain then
+          for _, e in ipairs(read_chain(p.lines, track.fxchain).entries) do
+            entry.effects[#entry.effects + 1] = { key = e.key, name = e.name }
+          end
+        end
+      end
+      list[#list + 1] = entry
     end
   end
-  list[#list + 1] = { key = push.MASTER, name = push.MASTER_NAME, kind = "master" }
   return list
 end
 
@@ -363,13 +475,19 @@ local function own_indent(lines, track)
   return track.indent .. "  "
 end
 
+-- Whether the push copies a track's whole FX chain (and its FX switch): always for bus
+-- tracks, for channel tracks when job.channel_fx is "chain".
+local function pushes_chain(track, job)
+  return track.kind == "bus" or (track.kind == "channel" and job.channel_fx == "chain")
+end
+
 -- The source track's value of each pushed own line (trimmed), or false if it lacks it.
--- VOLPAN is kept apart: the target keeps its own first field (volume).
-local function wanted_lines(lines, track)
+-- VOLPAN is kept apart: unless job.volume, the target keeps its own first field (volume).
+local function wanted_lines(lines, track, job)
   local wanted = {}
   local keys = { "VOLPAN" }
   append(keys, WHOLE_LINES)
-  if track.kind == "bus" then
+  if pushes_chain(track, job) then
     keys[#keys + 1] = "FX"
   end
   for _, key in ipairs(keys) do
@@ -379,26 +497,27 @@ local function wanted_lines(lines, track)
   return wanted
 end
 
--- The VOLPAN line for a target whose current line is `current` (nil if it has none):
--- the source's pan fields with the target's volume.
-local function volpan_line(source_line, current)
-  local volume = current and trim(current):match("^VOLPAN%s+(%S+)") or "1"
-  return (source_line:gsub("^(VOLPAN%s+)%S+", function(prefix)
+-- The `key` line (VOLPAN, MASTER_VOLUME) for a target whose current line is `current`
+-- (nil if it has none): the source's fields with the target's volume (field 1).
+local function keep_volume(key, source_line, current)
+  local volume = current and trim(current):match("^" .. key .. "%s+(%S+)") or "1"
+  return (source_line:gsub("^(" .. key .. "%s+)%S+", function(prefix)
     return prefix .. volume
   end))
 end
 
 -- Makes the target's own lines `keys` (KEY -> line number, in a block starting on line
--- `first`) the `wanted` ones. Returns whether anything changes.
-local function edit_own_lines(lines, keys, first, indent, wanted, edit)
+-- `first`) the `wanted` ones; VOLPAN keeps the target's volume unless `volume`. Returns
+-- whether anything changes.
+local function edit_own_lines(lines, keys, first, indent, wanted, edit, volume)
   local changed = false
   local inserts = {}
   for _, key in ipairs(ORDER) do
     local want = wanted[key]
     if want ~= nil then
       local n = keys[key]
-      if key == "VOLPAN" and want then
-        want = volpan_line(want, n and lines[n])
+      if key == "VOLPAN" and want and not volume then
+        want = keep_volume("VOLPAN", want, n and lines[n])
       end
       if n then
         if not want then
@@ -550,10 +669,92 @@ local function sync_chain(src, want, dst, have, anchor, indent, edit, label, ski
   return false
 end
 
-local function push_master(src, dst, edit, skipped)
+-- Pushes the chosen effects (`chosen` = { effect key -> true }) of source track `s` to
+-- target track `t`: each replaces the target's effect of the same key, or is inserted at
+-- its position in the source chain. A target effect with automation stays and is
+-- reported. Returns whether anything changes.
+local function sync_effects(src, s, dst, t, chosen, edit, skipped)
+  if not (chosen and s.fxchain) then
+    return false
+  end
+  local src_base = src.lines[s.fxchain.first]:match("^%s*")
+  local src_chain = read_chain(src.lines, s.fxchain)
+  local have = t.fxchain and read_chain(dst.lines, t.fxchain)
+  local dst_base = have and dst.lines[t.fxchain.first]:match("^%s*") or own_indent(dst.lines, t)
+  local items, by_key = {}, {}
+  for i, e in ipairs(have and have.entries or {}) do
+    items[i] = { entry = e }
+    by_key[e.key] = items[i]
+  end
+  local changed = false
+  for position, e in ipairs(src_chain.entries) do
+    if chosen[e.key] then
+      local want = plain_lines(src.lines, e.first, e.last, src_base)
+      local item = by_key[e.key]
+      if not item then
+        table.insert(items, math.min(position, #items + 1), { lines = want })
+        changed = true
+      elseif not same_lines(plain_lines(dst.lines, item.entry.first, item.entry.last, dst_base), want) then
+        if has_envelope(dst.lines, item.entry.first - 1, item.entry.last + 1) then
+          skipped[#skipped + 1] = ("%s: %s kept, it has automation in this song."):format(s.display, e.name)
+        else
+          item.lines = want
+          changed = true
+        end
+      end
+    end
+  end
+  if not changed then
+    return false
+  end
+  local out = {}
+  for _, item in ipairs(items) do
+    if item.lines then
+      append(out, indented(item.lines, dst_base))
+    else
+      for n = item.entry.first, item.entry.last do
+        out[#out + 1] = dst.lines[n]
+      end
+    end
+  end
+  if have then
+    local first, last = have.header.last + 1, t.fxchain.last - 1
+    if last >= first then
+      replace_block(edit, first, last, out)
+    else
+      insert_after(edit, have.header.last, out)
+    end
+  else
+    local block = indented({ "<FXCHAIN" }, dst_base)
+    append(block, indented(plain_lines(src.lines, src_chain.header.first, src_chain.header.last, src_base), dst_base))
+    append(block, out)
+    block[#block + 1] = dst_base .. ">"
+    insert_after(edit, routing_anchor(t), block)
+  end
+  return true
+end
+
+-- Makes the target's master volume (MASTER_VOLUME field 1) the source's.
+local function push_master_volume(src, dst, edit)
+  local s, n = src.master.keys.MASTER_VOLUME, dst.master.keys.MASTER_VOLUME
+  if not (s and n) then
+    return false
+  end
+  local volume = trim(src.lines[s]):match("^MASTER_VOLUME%s+(%S+)")
+  local line = dst.lines[n]:gsub("^(%s*MASTER_VOLUME%s+)%S+", function(prefix)
+    return prefix .. volume
+  end)
+  if line == dst.lines[n] then
+    return false
+  end
+  edit.replace[n] = line
+  return true
+end
+
+local function push_master(src, dst, edit, skipped, job)
   local wanted = { MASTER_FX = src.master.keys.MASTER_FX and trim(src.lines[src.master.keys.MASTER_FX]) or false }
   local keys = dst.master.keys
-  local changed = false
+  local changed = job.volume and push_master_volume(src, dst, edit) or false
   local n = keys.MASTER_FX
   if n and not wanted.MASTER_FX then
     edit.drop[n] = true
@@ -579,7 +780,7 @@ end
 
 -- Pushes one target. Returns { project, name, updated = { track name, ... },
 -- missing = { track name, ... }, skipped = { message, ... }, error = message | nil }.
-local function push_target(host, target, src, chosen)
+local function push_target(host, target, src, chosen, job)
   local result = { project = target.project, name = target.name, updated = {}, missing = {}, skipped = {} }
   if host.is_project_open(target.project) then
     -- REAPER keeps an open project in memory: its tab would not show the push, and its
@@ -596,7 +797,7 @@ local function push_target(host, target, src, chosen)
   local edit = new_edit()
   for _, s in ipairs(chosen) do
     if s == push.MASTER then
-      if push_master(src, dst, edit, result.skipped) then
+      if push_master(src, dst, edit, result.skipped, job) then
         result.updated[#result.updated + 1] = push.MASTER_NAME
       end
     else
@@ -605,12 +806,14 @@ local function push_target(host, target, src, chosen)
         result.missing[#result.missing + 1] = s.display
       else
         local changed = edit_own_lines(dst.lines, t.keys, t.first, own_indent(dst.lines, t),
-          wanted_lines(src.lines, s), edit)
+          wanted_lines(src.lines, s, job), edit, job.volume)
         changed = sync_sends(src, s, dst, t, edit, result.skipped) or changed
         changed = sync_hwout(src, s, dst, t, edit, result.skipped) or changed
-        if s.kind == "bus" then
+        if pushes_chain(s, job) then
           changed = sync_chain(src, s.fxchain, dst, t.fxchain, routing_anchor(t), own_indent(dst.lines, t),
             edit, s.display, result.skipped) or changed
+        elseif s.kind == "channel" and job.channel_fx == "effects" then
+          changed = sync_effects(src, s, dst, t, job.effects[s.key], edit, result.skipped) or changed
         end
         if changed then
           result.updated[#result.updated + 1] = s.display
@@ -629,11 +832,14 @@ local function push_target(host, target, src, chosen)
 end
 
 -- Pushes the Session Settings of the chosen tracks from song project `job.source` to the
--- song projects `job.targets`.
+-- song projects `job.targets`, and the chosen Song Settings.
 --   job.source      project path of the source song project
 --   job.targets     { { name, project }, ... } (from push.projects); the source is skipped
 --   job.track_keys  the keys (from push.tracks) of the source tracks to push, push.MASTER
 --                   for the master track
+--   job.volume      true to push the volume of the chosen tracks
+--   job.channel_fx  nil (channel track FX stay), "chain" (whole chains) or "effects"
+--   job.effects     for "effects": { track key -> { effect key (from push.tracks), ... } }
 -- If the source is open in REAPER, its tab is saved first, so what is heard is pushed.
 -- A target open in REAPER is not changed (reported as its error).
 -- Returns { { project, name, updated, missing, skipped, error }, ... } in target order,
@@ -652,10 +858,17 @@ function push.run(host, job)
       chosen[#chosen + 1] = src.by_key[key]
     end
   end
+  local options = { volume = job.volume == true, channel_fx = job.channel_fx, effects = {} }
+  for key, list in pairs(job.effects or {}) do
+    options.effects[key] = {}
+    for _, effect in ipairs(list) do
+      options.effects[key][effect] = true
+    end
+  end
   local results = {}
   for _, target in ipairs(job.targets) do
     if target.project ~= job.source then
-      results[#results + 1] = push_target(host, target, src, chosen)
+      results[#results + 1] = push_target(host, target, src, chosen, options)
     end
   end
   return results
