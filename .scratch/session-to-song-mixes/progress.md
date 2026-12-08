@@ -2,7 +2,7 @@
 
 Handoff notes for whoever picks up the next ticket. The ticket files under `issues/` hold the details, decisions and comments; this file is the short overview.
 
-## Status (2026-12-08)
+## Status (2026-12-09): all tickets of the spec done
 
 | Ticket | Status |
 | --- | --- |
@@ -19,9 +19,9 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 10 Push Song Settings | done (0.10.0) |
 | 11 Push backup, undo and summary | done (0.11.0) |
 | 12 Drift check | done (0.12.0) |
-| 13 | ready-for-agent, not started |
+| 13 Batch render and report | done (0.13.0) |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.12.0.
+Version in `ReaperControl.lua` / `index.xml`: 0.13.0.
 
 ## How we work
 
@@ -68,3 +68,4 @@ Version in `ReaperControl.lua` / `index.xml`: 0.12.0.
 - Ticket 10: `push.run` job also takes `volume`, `channel_fx` (nil | "chain" | "effects") and `effects` (`{ track key -> { effect key } }`); `push.tracks` puts the master first and gives channel tracks `effects = { { key, name } }`. An FX chain entry runs from `BYPASS` to the next `BYPASS` (`read_chain` in push.lua); effect key = renamed name, else the plugin name from the plugin line (VST custom name is token 5, JS token 3, CLAP token 4), `#n` for repeats. Master volume is `MASTER_VOLUME` field 1.
 - Ticket 11: `push.run` needs `job.session` and backs up each changed target to `<session>/Backups/Push <date time>/` (`s.paths.backups`; `<song>.rpp` before, `<song>.pushed` after, `push.txt`, `summary.txt`). Open targets are saved, pushed and reloaded (`host.reload_project`). `push.last` / `push.undo` undo the newest push not yet undone; `push.summary(results)` lists changes per song and track. Host: `is_project_dirty`, `reload_project`, `timestamp`; the fake host's `set_tab_text` makes a tab dirty and its clock gives 2026-12-08 120001, 120002, ...
 - Ticket 12: `drift.check` is a dry run of a push from the reference song (`push.run{ dry_run = true }`), entries are the push's change labels per song and track; `drift.fix` is `push.run{ settings = { project -> { track key -> { label -> true } } } }`. Drift has its own window tab ("Drift", `ui/drift_tab.lua`); after a fix it sets `app.push.summary` so the Push tab's Last push box shows it.
+- Ticket 13: `host.render_project(job)` renders a song project's master mix (settings stored in the project, which is saved; opened in a tab and closed again if it was not open) and measures LUFS-I / true peak with SWS `NF_AnalyzeTakeLoudness` in a scratch project. `render.one` checks the render (24-bit, rate, stereo, exact frames). The report is `Renders/Loudness.txt` (TSV). The fake host's `render_project` writes a silent WAV; `options.loudness[file name]` and `options.project_render_fault` steer it; `push_projects.new_session(texts, options)` passes host options.

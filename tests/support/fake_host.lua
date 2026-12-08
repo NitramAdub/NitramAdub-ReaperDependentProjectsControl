@@ -296,6 +296,32 @@ function fake_host.new(options)
     return string.pack("<c4 I4", "RIFF", #body) .. body
   end
 
+  -- Rendering song projects: writes a silent stereo WAV of the job's format and length,
+  -- saving an open tab first. options.project_render_fault: "missing" (no file), "short"
+  -- (one frame missing), "16bit". options.loudness[file name] = { lufs_integrated,
+  -- true_peak } is what the measurement returns (default -16 LUFS, -4 dBTP).
+  host.project_renders = {} -- jobs passed to render_project, in order
+
+  function host.render_project(job)
+    host.project_renders[#host.project_renders + 1] = job
+    if host.is_project_open(job.project) then
+      host.save_project(job.project)
+    end
+    local fault = options.project_render_fault
+    if fault ~= "missing" then
+      local bits = fault == "16bit" and 16 or job.bit_depth
+      local frames = job.frames - (fault == "short" and 1 or 0)
+      local block_align = 2 * bits // 8
+      local data = string.rep("\0", frames * block_align)
+      local fmt = string.pack("<c4 I4 I2 I2 I4 I4 I2 I2", "fmt ", 16, 1, 2, job.sample_rate,
+        job.sample_rate * block_align, block_align, bits)
+      local body = "WAVE" .. fmt .. string.pack("<c4 I4", "data", #data) .. data
+      host.write_file(job.file, string.pack("<c4 I4", "RIFF", #body) .. body)
+    end
+    local loudness = options.loudness and options.loudness[path.basename(job.file)]
+    return loudness or { lufs_integrated = -16, true_peak = -4 }
+  end
+
   function host.render_channel_files(job)
     host.render_jobs[#host.render_jobs + 1] = job
     for _, file in ipairs(job.files) do

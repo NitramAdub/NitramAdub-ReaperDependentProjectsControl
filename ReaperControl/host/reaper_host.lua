@@ -358,6 +358,98 @@ function reaper_host.new(api)
     return true
   end
 
+  -- Rendering song projects ---------------------------------------------------------
+
+  -- Integrated loudness and true peak of a WAV file, measured by SWS in a temporary
+  -- project (opened from a scratch file so it closes without asking about changes).
+  local function measure(file)
+    local dir = split_path(file)
+    local scratch = dir .. "/ReaperControl measure.rpp"
+    local f = io.open(scratch, "wb")
+    if not f then
+      return nil, "cannot write " .. scratch
+    end
+    f:write('<REAPER_PROJECT 0.1 "7.0" 0\n>\n')
+    f:close()
+    local previous = api.EnumProjects(-1)
+    api.Main_OnCommand(41929, 0) -- File: New project tab (ignore default template)
+    api.Main_openProject("noprompt:" .. scratch)
+    local proj = api.EnumProjects(-1)
+    api.InsertTrackAtIndex(0, false)
+    local track = api.GetTrack(proj, 0)
+    local item = api.AddMediaItemToTrack(track)
+    local take = api.AddTakeToMediaItem(item)
+    local source = api.PCM_Source_CreateFromFile(file)
+    api.SetMediaItemTake_Source(take, source)
+    local length = api.GetMediaSourceLength(source)
+    api.SetMediaItemInfo_Value(item, "D_POSITION", 0)
+    api.SetMediaItemInfo_Value(item, "D_LENGTH", length)
+    api.UpdateItemInProject(item)
+    local ok, lufs, _, true_peak = api.NF_AnalyzeTakeLoudness(take, true)
+    api.Main_SaveProject(proj, false)
+    api.Main_OnCommand(40860, 0) -- File: Close current project tab
+    os.remove(scratch)
+    os.remove(scratch .. "-bak")
+    if previous then
+      api.SelectProjectInstance(previous)
+    end
+    if not ok then
+      return nil, "SWS could not measure its loudness"
+    end
+    return { lufs_integrated = lufs, true_peak = true_peak }
+  end
+
+  function host.render_project(job)
+    if not wav_format(job.bit_depth) then
+      return nil, ("REAPER cannot write %d-bit PCM WAV files"):format(job.bit_depth)
+    end
+    if not api.NF_AnalyzeTakeLoudness then
+      return nil, "SWS is needed to measure loudness (NF_AnalyzeTakeLoudness is missing)"
+    end
+    local previous = api.EnumProjects(-1)
+    local proj = find_open_project(job.project)
+    local opened = false
+    if proj then
+      api.Main_SaveProject(proj, false) -- what is heard is rendered
+      api.SelectProjectInstance(proj) -- actions work on the active project
+    else
+      api.Main_OnCommand(40859, 0) -- File: New project tab
+      api.Main_openProject("noprompt:" .. job.project)
+      proj = api.EnumProjects(-1)
+      opened = true
+    end
+    local dir, name = split_path(job.file)
+    os.remove(job.file) -- REAPER would otherwise ask or rename
+    api.GetSetProjectInfo_String(proj, "RENDER_FILE", dir, true)
+    api.GetSetProjectInfo_String(proj, "RENDER_PATTERN", name, true)
+    api.GetSetProjectInfo_String(proj, "RENDER_FORMAT", base64(wav_format(job.bit_depth)), true)
+    api.GetSetProjectInfo(proj, "RENDER_SETTINGS", 0, true) -- master mix
+    api.GetSetProjectInfo(proj, "RENDER_CHANNELS", 2, true)
+    api.GetSetProjectInfo(proj, "RENDER_SRATE", job.sample_rate, true)
+    api.GetSetProjectInfo(proj, "RENDER_BOUNDSFLAG", 0, true) -- custom time range
+    api.GetSetProjectInfo(proj, "RENDER_STARTPOS", 0, true)
+    -- A quarter frame more, so neither rounding nor truncation loses the last frame.
+    api.GetSetProjectInfo(proj, "RENDER_ENDPOS", (job.frames + 0.25) / job.sample_rate, true)
+    api.GetSetProjectInfo(proj, "RENDER_TAILFLAG", 0, true)
+    api.GetSetProjectInfo(proj, "RENDER_DITHER", 0, true)
+    api.GetSetProjectInfo(proj, "RENDER_NORMALIZE", 0, true)
+    api.GetSetProjectInfo(proj, "RENDER_ADDTOPROJ", 0, true)
+    api.Main_OnCommand(42230, 0) -- File: Render project, using the most recent render settings, auto-close render dialog
+    api.Main_SaveProject(proj, false) -- the render settings stay with the song project
+    if opened then
+      api.Main_OnCommand(40860, 0) -- File: Close current project tab
+    end
+    if previous and previous ~= proj then
+      api.SelectProjectInstance(previous)
+    end
+    local f = io.open(job.file, "rb")
+    if not f then
+      return nil, ("it did not write %s"):format(job.file)
+    end
+    f:close()
+    return measure(job.file)
+  end
+
   return host
 end
 

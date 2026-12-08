@@ -99,6 +99,21 @@ interface.methods = {
   --       a 1- or 2-channel PCM WAV holding exactly those inputs of the chunks, unchanged
   --   The caller checks the result; the host only has to make REAPER render it.
   "render_channel_files",
+
+  -- render_project(job) -> { lufs_integrated, true_peak } | nil, error message
+  --   Renders the master mix of the song project file `job.project` with REAPER's renderer
+  --   and measures the written file. The job:
+  --     project       the song project file
+  --     file          the WAV file to write (replaced if it exists)
+  --     sample_rate   its sample rate
+  --     bit_depth     its bit depth (PCM)
+  --     frames        its length in frames, from the project start
+  --   Stereo, no normalization, no dither, no tail beyond `frames`. The render settings
+  --   are stored in the project, which is saved: a project open in a tab is saved before
+  --   rendering (so its unsaved changes are rendered) and stays open; one not open is
+  --   opened in a new tab and closed again. Returns the file's integrated loudness (LUFS)
+  --   and true peak (dBTP).
+  "render_project",
 }
 
 -- Returns the names of interface methods `host` does not implement (empty if complete).

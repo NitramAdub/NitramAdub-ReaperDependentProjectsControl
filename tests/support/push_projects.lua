@@ -116,11 +116,11 @@ function push_projects.master_of(text)
 end
 
 -- A session with the songs Opener, Ballad and Closer; `texts` maps a song project name
--- (push_projects.SONGS) to the text of its song project.
+-- (push_projects.SONGS) to the text of its song project; `options` are the fake host's.
 -- Returns { host, s, songs, projects (push.projects) }.
-function push_projects.new_session(texts)
+function push_projects.new_session(texts, options)
   local dir = push_projects.SESSION_DIR
-  local host = fake_host.new()
+  local host = fake_host.new(options)
   host.add_file(dir .. "/Recording/00000001.WAV", wav_bytes.build({
     inputs = 4, sample_rate = 1000, frames = 3000, bit_depth = 16,
   }))

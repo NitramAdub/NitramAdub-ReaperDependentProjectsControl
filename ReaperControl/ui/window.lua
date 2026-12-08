@@ -9,18 +9,11 @@ local channel_list_tab = require("ReaperControl.ui.channel_list_tab")
 local songs_tab = require("ReaperControl.ui.songs_tab")
 local push_tab = require("ReaperControl.ui.push_tab")
 local drift_tab = require("ReaperControl.ui.drift_tab")
+local render_tab = require("ReaperControl.ui.render_tab")
 
 local window = {}
 
 window.TITLE = "ReaperControl"
-
-local function placeholder(name)
-  return {
-    draw = function(ImGui, ctx)
-      ImGui.TextDisabled(ctx, name .. ": nothing here yet.")
-    end,
-  }
-end
 
 window.TABS = {
   { name = "Session", tab = session_tab },
@@ -28,7 +21,7 @@ window.TABS = {
   { name = "Songs", tab = songs_tab },
   { name = "Push", tab = push_tab },
   { name = "Drift", tab = drift_tab },
-  { name = "Render", tab = placeholder("Render") },
+  { name = "Render", tab = render_tab },
 }
 
 -- Opens the window and keeps it running via reaper.defer until it is closed.
