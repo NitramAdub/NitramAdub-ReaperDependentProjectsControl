@@ -42,6 +42,10 @@
 -- FX chain or effect with parameter envelopes, a send or hardware output with envelopes
 -- that the source does not have), that part of the target stays as it is and is reported.
 --
+-- Every target is backed up before it changes (<session>/Backups/Push <date time>/), and
+-- push.undo restores the backups of the last push. A target open in a REAPER tab is saved
+-- first (keeping its unsaved changes), pushed, and reloaded in its tab.
+--
 -- The reference song is stored with the session as the name of its song project
 -- (NN - <song>) in <session>/ReferenceSong.txt.
 
@@ -506,11 +510,42 @@ local function keep_volume(key, source_line, current)
   end))
 end
 
+-- What a changed own line is, for the summary.
+local LABELS = {
+  NAME = "name", PEAKCOL = "colour", PANLAWFLAGS = "pan", PANMODE = "pan", WIDTH = "pan",
+  IPHASE = "polarity", LAYOUTS = "layout", TRACKHEIGHT = "layout", MAINSEND = "master send",
+  FX = "FX on/off",
+}
+
+-- Adds `label` to the list `changes` unless it is there.
+local function note(changes, label)
+  for _, c in ipairs(changes) do
+    if c == label then
+      return
+    end
+  end
+  changes[#changes + 1] = label
+end
+
+-- What changes from VOLPAN line `old` (nil if none) to `new` (false if removed).
+local function note_volpan(changes, old, new)
+  local a = rpp.tokenize(old and trim(old) or "VOLPAN 1 0 -1 -1 1")
+  local b = rpp.tokenize(new or "VOLPAN 1 0 -1 -1 1")
+  if a[2] ~= b[2] then
+    note(changes, "volume")
+  end
+  for i = 3, math.max(#a, #b) do
+    if a[i] ~= b[i] then
+      note(changes, "pan")
+      break
+    end
+  end
+end
+
 -- Makes the target's own lines `keys` (KEY -> line number, in a block starting on line
--- `first`) the `wanted` ones; VOLPAN keeps the target's volume unless `volume`. Returns
--- whether anything changes.
-local function edit_own_lines(lines, keys, first, indent, wanted, edit, volume)
-  local changed = false
+-- `first`) the `wanted` ones; VOLPAN keeps the target's volume unless `volume`. Adds what
+-- changes to `changes`.
+local function edit_own_lines(lines, keys, first, indent, wanted, edit, volume, changes)
   local inserts = {}
   for _, key in ipairs(ORDER) do
     local want = wanted[key]
@@ -519,6 +554,7 @@ local function edit_own_lines(lines, keys, first, indent, wanted, edit, volume)
       if key == "VOLPAN" and want and not volume then
         want = keep_volume("VOLPAN", want, n and lines[n])
       end
+      local changed = false
       if n then
         if not want then
           edit.drop[n] = true
@@ -530,6 +566,13 @@ local function edit_own_lines(lines, keys, first, indent, wanted, edit, volume)
       elseif want then
         inserts[#inserts + 1] = { key = key, line = indent .. want }
         changed = true
+      end
+      if changed then
+        if key == "VOLPAN" then
+          note_volpan(changes, n and lines[n], want)
+        else
+          note(changes, LABELS[key] or key)
+        end
       end
     end
   end
@@ -550,7 +593,6 @@ local function edit_own_lines(lines, keys, first, indent, wanted, edit, volume)
     end
     insert_after(edit, at, { insert.line })
   end
-  return changed
 end
 
 -- Where new routing lines and blocks go on a target track: after its sends, hardware
@@ -672,10 +714,11 @@ end
 -- Pushes the chosen effects (`chosen` = { effect key -> true }) of source track `s` to
 -- target track `t`: each replaces the target's effect of the same key, or is inserted at
 -- its position in the source chain. A target effect with automation stays and is
--- reported. Returns whether anything changes.
+-- reported. Returns the names of the effects that change (empty if none).
 local function sync_effects(src, s, dst, t, chosen, edit, skipped)
+  local names = {}
   if not (chosen and s.fxchain) then
-    return false
+    return names
   end
   local src_base = src.lines[s.fxchain.first]:match("^%s*")
   local src_chain = read_chain(src.lines, s.fxchain)
@@ -693,19 +736,21 @@ local function sync_effects(src, s, dst, t, chosen, edit, skipped)
       local item = by_key[e.key]
       if not item then
         table.insert(items, math.min(position, #items + 1), { lines = want })
+        names[#names + 1] = e.name
         changed = true
       elseif not same_lines(plain_lines(dst.lines, item.entry.first, item.entry.last, dst_base), want) then
         if has_envelope(dst.lines, item.entry.first - 1, item.entry.last + 1) then
           skipped[#skipped + 1] = ("%s: %s kept, it has automation in this song."):format(s.display, e.name)
         else
           item.lines = want
+          names[#names + 1] = e.name
           changed = true
         end
       end
     end
   end
   if not changed then
-    return false
+    return names
   end
   local out = {}
   for _, item in ipairs(items) do
@@ -731,7 +776,7 @@ local function sync_effects(src, s, dst, t, chosen, edit, skipped)
     block[#block + 1] = dst_base .. ">"
     insert_after(edit, routing_anchor(t), block)
   end
-  return true
+  return names
 end
 
 -- Makes the target's master volume (MASTER_VOLUME field 1) the source's.
@@ -751,10 +796,14 @@ local function push_master_volume(src, dst, edit)
   return true
 end
 
-local function push_master(src, dst, edit, skipped, job)
+-- Pushes the master track. Adds what changes to `changes`.
+local function push_master(src, dst, edit, skipped, job, changes)
   local wanted = { MASTER_FX = src.master.keys.MASTER_FX and trim(src.lines[src.master.keys.MASTER_FX]) or false }
   local keys = dst.master.keys
-  local changed = job.volume and push_master_volume(src, dst, edit) or false
+  if job.volume and push_master_volume(src, dst, edit) then
+    note(changes, "volume")
+  end
+  local changed = false
   local n = keys.MASTER_FX
   if n and not wanted.MASTER_FX then
     edit.drop[n] = true
@@ -770,69 +819,119 @@ local function push_master(src, dst, edit, skipped, job)
     insert_after(edit, anchor, { indent .. wanted.MASTER_FX })
     changed = true
   end
-  if sync_chain(src, src.master.fxchain, dst, dst.master.fxchain, anchor, indent, edit, push.MASTER_NAME, skipped) then
-    changed = true
+  if changed then
+    note(changes, "FX on/off")
   end
-  return changed
+  if sync_chain(src, src.master.fxchain, dst, dst.master.fxchain, anchor, indent, edit, push.MASTER_NAME, skipped) then
+    note(changes, "FX chain")
+  end
 end
 
 -- Pushing -----------------------------------------------------------------------
 
--- Pushes one target. Returns { project, name, updated = { track name, ... },
--- missing = { track name, ... }, skipped = { message, ... }, error = message | nil }.
+-- Pushes one target. Returns its result { project, name, updated = { track name, ... },
+-- changes = { { track, settings = { label, ... } }, ... }, missing = { track name, ... },
+-- skipped = { message, ... }, error = message | nil }, and, if it changes, its text
+-- before and after the push. A target open in a REAPER tab is saved first, so its unsaved
+-- changes are kept.
 local function push_target(host, target, src, chosen, job)
-  local result = { project = target.project, name = target.name, updated = {}, missing = {}, skipped = {} }
-  if host.is_project_open(target.project) then
-    -- REAPER keeps an open project in memory: its tab would not show the push, and its
-    -- next save would overwrite it. Pushing to open projects comes with ticket 11.
-    result.error = "It is open in a REAPER tab, which would not show the push and would undo it when saved."
-      .. " Close the tab (saving it is not enough) and push again."
+  local result = { project = target.project, name = target.name, updated = {}, changes = {}, missing = {}, skipped = {} }
+  result.open = host.is_project_open(target.project)
+  if result.open then
+    host.save_project(target.project)
+  end
+  local text = host.read_file(target.project, 0, math.maxinteger)
+  if not text then
+    result.error = ("Could not read %s."):format(target.project)
     return result
   end
-  local dst, err = read_project(host, target.project)
-  if not dst then
-    result.error = err
-    return result
-  end
+  local dst = read_project_text(text)
   local edit = new_edit()
   for _, s in ipairs(chosen) do
+    local changes = {}
+    local display
     if s == push.MASTER then
-      if push_master(src, dst, edit, result.skipped, job) then
-        result.updated[#result.updated + 1] = push.MASTER_NAME
-      end
+      display = push.MASTER_NAME
+      push_master(src, dst, edit, result.skipped, job, changes)
     else
+      display = s.display ~= "" and s.display or "(unnamed)"
       local t = dst.by_key[s.key]
       if not t then
-        result.missing[#result.missing + 1] = s.display
+        result.missing[#result.missing + 1] = display
       else
-        local changed = edit_own_lines(dst.lines, t.keys, t.first, own_indent(dst.lines, t),
-          wanted_lines(src.lines, s, job), edit, job.volume)
-        changed = sync_sends(src, s, dst, t, edit, result.skipped) or changed
-        changed = sync_hwout(src, s, dst, t, edit, result.skipped) or changed
-        if pushes_chain(s, job) then
-          changed = sync_chain(src, s.fxchain, dst, t.fxchain, routing_anchor(t), own_indent(dst.lines, t),
-            edit, s.display, result.skipped) or changed
-        elseif s.kind == "channel" and job.channel_fx == "effects" then
-          changed = sync_effects(src, s, dst, t, job.effects[s.key], edit, result.skipped) or changed
+        edit_own_lines(dst.lines, t.keys, t.first, own_indent(dst.lines, t), wanted_lines(src.lines, s, job),
+          edit, job.volume, changes)
+        if sync_sends(src, s, dst, t, edit, result.skipped) then
+          note(changes, "sends")
         end
-        if changed then
-          result.updated[#result.updated + 1] = s.display
+        if sync_hwout(src, s, dst, t, edit, result.skipped) then
+          note(changes, "hardware outputs")
+        end
+        if pushes_chain(s, job) then
+          if sync_chain(src, s.fxchain, dst, t.fxchain, routing_anchor(t), own_indent(dst.lines, t),
+              edit, display, result.skipped) then
+            note(changes, "FX chain")
+          end
+        elseif s.kind == "channel" and job.channel_fx == "effects" then
+          local names = sync_effects(src, s, dst, t, job.effects[s.key], edit, result.skipped)
+          if #names > 0 then
+            note(changes, "FX: " .. table.concat(names, ", "))
+          end
         end
       end
+    end
+    if #changes > 0 then
+      result.updated[#result.updated + 1] = display
+      result.changes[#result.changes + 1] = { track = display, settings = changes }
     end
   end
   if #result.updated > 0 then
-    local ok, write_err = host.write_file(target.project, apply(dst.lines, edit))
-    if not ok then
-      result.error = ("Could not write %s: %s"):format(target.project, tostring(write_err))
-      result.updated = {}
-    end
+    return result, text, apply(dst.lines, edit)
   end
   return result
 end
 
+-- Backups -----------------------------------------------------------------------
+--
+-- Every push that changes song projects gets a backup folder <session>/Backups/Push
+-- <date time>/ holding, per changed target, `<name>.rpp` (the song project as it was
+-- before the push) and `<name>.pushed` (as the push wrote it, to see later changes),
+-- plus push.txt (time, source, targets, and "undone <time>" once undone) and summary.txt.
+
+local MANIFEST, SUMMARY = "push.txt", "summary.txt"
+
+local function backup_file(dir, name, extension)
+  return dir .. "/" .. name .. extension
+end
+
+-- The song project name of a project path (".../NN - <song>.rpp" -> "NN - <song>").
+local function path_name(file)
+  return ((file:match("([^/\\]+)$") or file):gsub("%.[Rr][Pp][Pp]$", ""))
+end
+
+local function project_of(s, name)
+  local dir = s.paths.songs .. "/" .. name
+  return dir .. "/" .. name .. ".rpp"
+end
+
+-- A new, unused backup folder name for a push at `time`.
+local function new_backup_dir(host, s, time)
+  local taken = {}
+  for _, name in ipairs(host.list_dirs(s.paths.backups)) do
+    taken[name] = true
+  end
+  local name = "Push " .. time
+  local n = 1
+  while taken[name] do
+    n = n + 1
+    name = ("Push %s (%d)"):format(time, n)
+  end
+  return s.paths.backups .. "/" .. name
+end
+
 -- Pushes the Session Settings of the chosen tracks from song project `job.source` to the
 -- song projects `job.targets`, and the chosen Song Settings.
+--   job.session     the session (session.open), for the backup folder
 --   job.source      project path of the source song project
 --   job.targets     { { name, project }, ... } (from push.projects); the source is skipped
 --   job.track_keys  the keys (from push.tracks) of the source tracks to push, push.MASTER
@@ -840,11 +939,14 @@ end
 --   job.volume      true to push the volume of the chosen tracks
 --   job.channel_fx  nil (channel track FX stay), "chain" (whole chains) or "effects"
 --   job.effects     for "effects": { track key -> { effect key (from push.tracks), ... } }
--- If the source is open in REAPER, its tab is saved first, so what is heard is pushed.
--- A target open in REAPER is not changed (reported as its error).
--- Returns { { project, name, updated, missing, skipped, error }, ... } in target order,
--- or nil and an error message if the source cannot be read.
+-- If the source is open in REAPER, its tab is saved first, so what is heard is pushed. A
+-- target open in REAPER is saved first (keeping its unsaved changes), pushed, and reloaded
+-- in its tab. Every target is backed up before it is changed.
+-- Returns { { project, name, updated, changes, missing, skipped, reloaded, error }, ... }
+-- in target order, with `backup` (the backup folder, nil if nothing changed); or nil and
+-- an error message if the source cannot be read.
 function push.run(host, job)
+  local s = job.session
   host.save_project(job.source)
   local src, err = read_project(host, job.source)
   if not src then
@@ -865,45 +967,204 @@ function push.run(host, job)
       options.effects[key][effect] = true
     end
   end
+
+  local time = host.timestamp()
+  local dir -- the backup folder, made at the first changed target
+  local backed_up = {}
   local results = {}
   for _, target in ipairs(job.targets) do
     if target.project ~= job.source then
-      results[#results + 1] = push_target(host, target, src, chosen, options)
+      local result, before, after = push_target(host, target, src, chosen, options)
+      results[#results + 1] = result
+      if after then
+        dir = dir or new_backup_dir(host, s, time)
+        host.create_dir(dir)
+        local ok, write_err = host.write_file(backup_file(dir, target.name, ".rpp"), before)
+        if ok then
+          ok, write_err = host.write_file(target.project, after)
+        end
+        if ok then
+          host.write_file(backup_file(dir, target.name, ".pushed"), after)
+          backed_up[#backed_up + 1] = target.name
+          if result.open then
+            result.reloaded = host.reload_project(target.project)
+          end
+        else
+          result.error = ("Could not write %s: %s"):format(target.project, tostring(write_err))
+          result.updated, result.changes = {}, {}
+        end
+      end
     end
+  end
+
+  if #backed_up > 0 then
+    local lines = { "time " .. rpp.quote(time), "source " .. rpp.quote(path_name(job.source)) }
+    for _, name in ipairs(backed_up) do
+      lines[#lines + 1] = "target " .. rpp.quote(name)
+    end
+    host.write_file(dir .. "/" .. MANIFEST, table.concat(lines, "\n") .. "\n")
+    host.write_file(dir .. "/" .. SUMMARY, push.summary(results))
+    results.backup = dir
   end
   return results
 end
 
--- A short summary of push.run's results for the user.
-function push.describe(results)
-  local parts = {}
-  local updated, current = 0, 0
-  for _, r in ipairs(results) do
-    if r.error then
-      parts[#parts + 1] = ("%s: not pushed. %s"):format(r.name, r.error)
-    else
-      if #r.updated > 0 then
-        updated = updated + 1
-      else
-        current = current + 1
+-- The last push that can be undone: the newest backup folder not undone yet, or nil:
+-- { dir, time, source, summary, targets = { { name, project, changed }, ... } }. A
+-- target is `changed` if it was changed after the push: saved differently, or open in a
+-- REAPER tab with unsaved changes.
+function push.last(host, s)
+  local names = {}
+  for _, name in ipairs(host.list_dirs(s.paths.backups)) do
+    if name:match("^Push ") then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names, function(a, b)
+    return a > b
+  end)
+  for _, name in ipairs(names) do
+    local dir = s.paths.backups .. "/" .. name
+    local text = host.read_file(dir .. "/" .. MANIFEST, 0, math.maxinteger)
+    if text then
+      local last = { dir = dir, targets = {} }
+      local undone = false
+      for line in text:gmatch("[^\r\n]+") do
+        local tokens = rpp.tokenize(line)
+        if tokens[1] == "time" then
+          last.time = tokens[2]
+        elseif tokens[1] == "source" then
+          last.source = tokens[2]
+        elseif tokens[1] == "target" and tokens[2] then
+          local project = project_of(s, tokens[2])
+          local pushed = host.read_file(backup_file(dir, tokens[2], ".pushed"), 0, math.maxinteger)
+          local now = host.read_file(project, 0, math.maxinteger)
+          last.targets[#last.targets + 1] = {
+            name = tokens[2], project = project,
+            changed = host.is_project_dirty(project) or (pushed ~= nil and now ~= pushed),
+          }
+        elseif tokens[1] == "undone" then
+          undone = true
+        end
       end
-      if #r.missing > 0 then
-        parts[#parts + 1] = ("%s has no track for: %s (skipped)."):format(r.name, table.concat(r.missing, ", "))
-      end
-      for _, message in ipairs(r.skipped or {}) do
-        parts[#parts + 1] = ("%s, %s"):format(r.name, message)
+      if not undone then
+        last.summary = host.read_file(dir .. "/" .. SUMMARY, 0, math.maxinteger)
+        return last
       end
     end
   end
+  return nil
+end
+
+-- Undoes the push `last` (from push.last): every target gets its backup back; one open in
+-- a REAPER tab is reloaded (losing its unsaved changes). The backup folder stays and is
+-- marked undone. Returns { { name, project, reloaded, error }, ... }.
+function push.undo(host, s, last)
+  local results = {}
+  for _, target in ipairs(last.targets) do
+    local result = { name = target.name, project = target.project }
+    results[#results + 1] = result
+    local before = host.read_file(backup_file(last.dir, target.name, ".rpp"), 0, math.maxinteger)
+    if not before then
+      result.error = ("Could not read its backup in %s."):format(last.dir)
+    else
+      local ok, err = host.write_file(target.project, before)
+      if not ok then
+        result.error = ("Could not write %s: %s"):format(target.project, tostring(err))
+      elseif host.is_project_open(target.project) then
+        result.reloaded = host.reload_project(target.project)
+      end
+    end
+  end
+  local manifest = host.read_file(last.dir .. "/" .. MANIFEST, 0, math.maxinteger) or ""
+  host.write_file(last.dir .. "/" .. MANIFEST, manifest .. "undone " .. rpp.quote(host.timestamp()) .. "\n")
+  return results
+end
+
+-- A short description of push.undo's results for the user.
+function push.describe_undo(results, last)
+  local restored, parts = {}, {}
+  for _, r in ipairs(results) do
+    if r.error then
+      parts[#parts + 1] = ("%s: not restored. %s"):format(r.name, r.error)
+    else
+      restored[#restored + 1] = r.name .. (r.reloaded and " (tab reloaded)" or "")
+    end
+  end
+  table.insert(parts, 1, ("Undid the push of %s: restored %s."):format(push.time_text(last.time),
+    #restored > 0 and table.concat(restored, ", ") or "nothing"))
+  return table.concat(parts, " ")
+end
+
+-- "2026-12-08 140312" -> "2026-12-08 14:03:12".
+function push.time_text(time)
+  local date, h, m, sec = (time or ""):match("^(%S+) (%d%d)(%d%d)(%d%d)$")
+  if not date then
+    return time or "?"
+  end
+  return ("%s %s:%s:%s"):format(date, h, m, sec)
+end
+
+-- The names of the song projects of `targets` that are open in REAPER tabs.
+function push.open_targets(host, targets)
+  local names = {}
+  for _, target in ipairs(targets) do
+    if host.is_project_open(target.project) then
+      names[#names + 1] = target.name
+    end
+  end
+  return names
+end
+
+-- What a push changed, per song project and track, for the user: one line per song
+-- project, then one indented line per changed track and per message.
+function push.summary(results)
+  local lines = {}
   local any_missing = false
   for _, r in ipairs(results) do
-    any_missing = any_missing or (r.missing and #r.missing > 0)
+    if r.error then
+      lines[#lines + 1] = ("%s: not pushed. %s"):format(r.name, r.error)
+    elseif #r.updated == 0 then
+      lines[#lines + 1] = ("%s: already matched."):format(r.name)
+    else
+      lines[#lines + 1] = r.name .. (r.reloaded and " (open tab: saved, pushed and reloaded)" or "")
+      for _, c in ipairs(r.changes or {}) do
+        lines[#lines + 1] = ("  %s: %s"):format(c.track, table.concat(c.settings, ", "))
+      end
+    end
+    if not r.error then
+      if #r.missing > 0 then
+        any_missing = true
+        lines[#lines + 1] = ("  No track for: %s (skipped)."):format(table.concat(r.missing, ", "))
+      end
+      for _, message in ipairs(r.skipped or {}) do
+        lines[#lines + 1] = "  " .. message
+      end
+    end
   end
   if any_missing then
-    parts[#parts + 1] = "To add missing tracks: Save session template from the song that has them, then Extract all songs, then push again."
+    lines[#lines + 1] = "To add missing tracks: Save session template from the song that has them, then Extract all songs, then push again."
   end
-  table.insert(parts, 1, ("Updated %d song project(s); %d already matched."):format(updated, current))
-  return table.concat(parts, " ")
+  return table.concat(lines, "\n") .. "\n"
+end
+
+-- A short note on push.run's results for the user (the details are in push.summary).
+function push.describe(results)
+  local updated, current, failed = 0, 0, {}
+  for _, r in ipairs(results) do
+    if r.error then
+      failed[#failed + 1] = r.name
+    elseif #r.updated > 0 then
+      updated = updated + 1
+    else
+      current = current + 1
+    end
+  end
+  local text = ("Updated %d song project(s); %d already matched."):format(updated, current)
+  if #failed > 0 then
+    text = text .. (" Not pushed: %s."):format(table.concat(failed, ", "))
+  end
+  return text .. " Details under Last push."
 end
 
 return push

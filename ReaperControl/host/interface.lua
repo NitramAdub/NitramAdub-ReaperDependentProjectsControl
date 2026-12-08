@@ -71,6 +71,21 @@ interface.methods = {
   --   Returns false (and does nothing) if it is not open in any tab.
   "save_project",
 
+  -- is_project_dirty(path) -> boolean
+  --   Whether the project file is open in a REAPER tab that has unsaved changes.
+  --   false if it is not open in any tab.
+  "is_project_dirty",
+
+  -- reload_project(path) -> boolean
+  --   If the project file is open in a REAPER tab, loads the file into that tab again
+  --   (discarding the tab's unsaved changes and its undo history) and returns true. The
+  --   tab that was active stays active. Returns false if it is not open in any tab.
+  "reload_project",
+
+  -- timestamp() -> string
+  --   The current local date and time as "YYYY-MM-DD HHMMSS".
+  "timestamp",
+
   -- render_channel_files(job) -> true | nil, error message
   --   Renders a stretch of the session recording, channel by channel, with REAPER's
   --   renderer (ADR-0002). Each output file is created or replaced. The job:

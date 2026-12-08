@@ -199,10 +199,41 @@ function fake_host.new(options)
   end
 
   -- Test helper: the user edited the open project tab so that saving it writes `text`.
+  -- The tab then has unsaved changes.
   function host.set_tab_text(file, text)
     file = path.normalize(file)
     tabs[file] = tabs[file] or { regions = {} }
     tabs[file].text = text
+    tabs[file].dirty = true
+  end
+
+  function host.is_project_dirty(file)
+    local tab = tabs[path.normalize(file)]
+    return tab ~= nil and tab.dirty == true
+  end
+
+  -- A reloaded tab holds the file as it is now: saving it writes nothing new.
+  host.reloaded_projects = {} -- paths reloaded through reload_project, in order
+
+  function host.reload_project(file)
+    file = path.normalize(file)
+    local tab = tabs[file]
+    if not tab then
+      return false
+    end
+    host.reloaded_projects[#host.reloaded_projects + 1] = file
+    tab.text, tab.dirty = nil, false
+    return true
+  end
+
+  -- Each call returns the next second of 2026-12-08 12:00, or options.timestamps in turn.
+  local clock = 0
+  function host.timestamp()
+    clock = clock + 1
+    if options.timestamps and options.timestamps[clock] then
+      return options.timestamps[clock]
+    end
+    return ("2026-12-08 12%02d%02d"):format(clock // 60, clock % 60)
   end
 
   host.saved_projects = {} -- paths saved through save_project, in order
@@ -214,6 +245,7 @@ function fake_host.new(options)
       return false
     end
     host.saved_projects[#host.saved_projects + 1] = file
+    tab.dirty = false
     if tab.text then
       host.writes[#host.writes + 1] = { op = "write_file", path = file }
       add_file(file, { content = tab.text })

@@ -27,6 +27,7 @@ session.SONG_LIST_FILE = "Songs.RPL"
 session.REFERENCE_SONG_FILE = "ReferenceSong.txt"
 session.SONGS_DIR = "Songs"
 session.RENDERS_DIR = "Renders"
+session.BACKUPS_DIR = "Backups"
 
 local CHUNK_PATTERN = "^%d%d%d%d%d%d%d%d%.[Ww][Aa][Vv]$"
 
@@ -142,6 +143,7 @@ function session.open(host, dir)
       reference_song = path.join(dir, session.REFERENCE_SONG_FILE),
       songs = path.join(dir, session.SONGS_DIR),
       renders = path.join(dir, session.RENDERS_DIR),
+      backups = path.join(dir, session.BACKUPS_DIR),
     },
   }
 

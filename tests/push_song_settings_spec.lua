@@ -90,6 +90,7 @@ local ALL = { push.MASTER, KICK, KEYS, "bus:reverb" }
 local function run(t, options)
   options = options or {}
   return assert(push.run(t.host, {
+    session = t.s,
     source = project_of("01 - Opener"),
     targets = t.projects,
     track_keys = options.track_keys or ALL,

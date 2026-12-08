@@ -155,6 +155,29 @@ function reaper_host.new(api)
     return true
   end
 
+  function host.is_project_dirty(file)
+    local proj = find_open_project(file)
+    return proj ~= nil and api.IsProjectDirty(proj) ~= 0
+  end
+
+  function host.reload_project(file)
+    local proj = find_open_project(file)
+    if not proj then
+      return false
+    end
+    local active = api.EnumProjects(-1)
+    api.SelectProjectInstance(proj)
+    api.Main_openProject("noprompt:" .. file) -- loads into the current (this) tab
+    if active and active ~= proj then
+      api.SelectProjectInstance(active)
+    end
+    return true
+  end
+
+  function host.timestamp()
+    return os.date("%Y-%m-%d %H%M%S")
+  end
+
   -- Rendering channel files -----------------------------------------------------
   --
   -- A temporary project in its own tab: one track holding the chunks (not sent to the

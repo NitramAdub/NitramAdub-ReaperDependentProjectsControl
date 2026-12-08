@@ -17,9 +17,10 @@ Handoff notes for whoever picks up the next ticket. The ticket files under `issu
 | 09 Push routing and room | done (follow-up done in 0.10.0: Master track at the head of the Tracks list) |
 | 09a Extract adds missing template tracks | done |
 | 10 Push Song Settings | done (0.10.0) |
-| 11–13 | ready-for-agent, not started |
+| 11 Push backup, undo and summary | done (0.11.0) |
+| 12–13 | ready-for-agent, not started |
 
-Version in `ReaperControl.lua` / `index.xml`: 0.10.0.
+Version in `ReaperControl.lua` / `index.xml`: 0.11.0.
 
 ## How we work
 
@@ -64,3 +65,4 @@ Version in `ReaperControl.lua` / `index.xml`: 0.10.0.
 - ReaImGui table rows: a spanning Selectable needs `SelectableFlags_AllowOverlap` for a button in the same row to get clicks.
 - REAPER leaves the last folder open when its last child is the project's last track (folder depth never returns to 0). Any track added at the end must close it on the track before (09a fix), or it lands in that folder.
 - Ticket 10: `push.run` job also takes `volume`, `channel_fx` (nil | "chain" | "effects") and `effects` (`{ track key -> { effect key } }`); `push.tracks` puts the master first and gives channel tracks `effects = { { key, name } }`. An FX chain entry runs from `BYPASS` to the next `BYPASS` (`read_chain` in push.lua); effect key = renamed name, else the plugin name from the plugin line (VST custom name is token 5, JS token 3, CLAP token 4), `#n` for repeats. Master volume is `MASTER_VOLUME` field 1.
+- Ticket 11: `push.run` needs `job.session` and backs up each changed target to `<session>/Backups/Push <date time>/` (`s.paths.backups`; `<song>.rpp` before, `<song>.pushed` after, `push.txt`, `summary.txt`). Open targets are saved, pushed and reloaded (`host.reload_project`). `push.last` / `push.undo` undo the newest push not yet undone; `push.summary(results)` lists changes per song and track. Host: `is_project_dirty`, `reload_project`, `timestamp`; the fake host's `set_tab_text` makes a tab dirty and its clock gives 2026-12-08 120001, 120002, ...

@@ -1,6 +1,7 @@
 -- The Push tab: set the reference song, choose a source song project (the reference song
 -- by default), target song projects and tracks, tick the Song Settings (volume, channel
--- track FX as whole chains or chosen effects), and push. No logic here.
+-- track FX as whole chains or chosen effects), and push. Below the lists, the last push's
+-- summary and "Undo last push". No logic here.
 
 local songs = require("ReaperControl.songs")
 local push = require("ReaperControl.push")
@@ -13,7 +14,8 @@ local NOTE_COLOR = 0x80C0FFFF
 -- The state of this tab: app.push = { for_dir, projects, reference, source (project
 -- path), tracks, unticked_targets = { project -> true }, unticked_tracks = { track key -> true },
 -- volume, channel_fx ("off" | "chain" | "effects"), ticked_effects = { track key ->
--- { effect key -> true } }, note, error, confirm, pending }. Song Settings start unticked.
+-- { effect key -> true } }, note, error, confirm, undo_confirm, pending, summary (of the
+-- last push or undo in this window), last (push.last) }. Song Settings start unticked.
 local function state(app)
   app.push = app.push or { unticked_targets = {}, unticked_tracks = {}, ticked_effects = {}, channel_fx = "off" }
   return app.push
@@ -66,6 +68,7 @@ local function refresh(app)
     local reference = p.reference and project_named(p, p.reference)
     p.source = reference and reference.project or nil
   end
+  p.last = push.last(app.host, app.session)
   load_tracks(app)
 end
 
@@ -188,17 +191,30 @@ local function run_push(app)
   local targets, ids = ticked_targets(p), ticked_tracks(p)
   local effects = ticked_effects(p)
   local job = {
-    source = p.source, targets = targets, track_keys = ids, volume = p.volume == true,
+    session = app.session, source = p.source, targets = targets, track_keys = ids, volume = p.volume == true,
     channel_fx = p.channel_fx ~= "off" and p.channel_fx or nil, effects = effects,
   }
   later(p, ("Pushing to %d song project(s)..."):format(#targets), function()
     local results, err = push.run(app.host, job)
     if results then
       p.note = push.describe(results)
+      p.summary = push.summary(results)
     else
       p.note = nil
       p.error = err
     end
+    p.last = push.last(app.host, app.session)
+    load_tracks(app)
+  end)
+end
+
+local function run_undo(app, last)
+  local p = state(app)
+  later(p, "Undoing the last push...", function()
+    local results = push.undo(app.host, app.session, last)
+    p.note = push.describe_undo(results, last)
+    p.summary = p.note
+    p.last = push.last(app.host, app.session)
     load_tracks(app)
   end)
 end
@@ -345,7 +361,7 @@ local function push_row(ImGui, ctx, app)
   local targets, ids = ticked_targets(p), ticked_tracks(p)
   ImGui.BeginDisabled(ctx, p.pending ~= nil or not p.source or #targets == 0 or #ids == 0)
   if ImGui.Button(ctx, "Push") then
-    p.confirm = { targets = #targets, tracks = #ids }
+    p.confirm = { targets = #targets, tracks = #ids, open = push.open_targets(app.host, targets) }
   end
   ImGui.EndDisabled(ctx)
   ImGui.SameLine(ctx)
@@ -394,8 +410,13 @@ local function confirm_popup(ImGui, ctx, app)
   local extra = song_settings_text(p)
   ImGui.Text(ctx, ("Push %s%s of %d track(s)"):format(push.SETTINGS, extra ~= "" and (", " .. extra) or "", confirm.tracks))
   ImGui.Text(ctx, ("from %s to %d song project(s)?"):format(source and source.name or "?", confirm.targets))
-  ImGui.Text(ctx, "There is no undo yet: the song projects are changed in place.")
-  ImGui.Text(ctx, "The source is saved first if it is open. Targets open in a REAPER tab are skipped: close them first.")
+  ImGui.Text(ctx, "Each song project is backed up before it is changed; Undo last push restores them.")
+  ImGui.Text(ctx, "The source is saved first if it is open in REAPER.")
+  if #confirm.open > 0 then
+    ImGui.TextColored(ctx, NOTE_COLOR, ("Open in REAPER: %s."):format(table.concat(confirm.open, ", ")))
+    ImGui.TextColored(ctx, NOTE_COLOR, "They are saved first (keeping your unsaved changes), pushed and reloaded in their tabs,")
+    ImGui.TextColored(ctx, NOTE_COLOR, "which clears their REAPER undo history.")
+  end
   if ImGui.Button(ctx, "Push") then
     close()
     run_push(app)
@@ -405,6 +426,82 @@ local function confirm_popup(ImGui, ctx, app)
     close()
   end
   ImGui.EndPopup(ctx)
+end
+
+local UNDO_TITLE = "Undo last push##push"
+
+local function undo_popup(ImGui, ctx, app)
+  local p = state(app)
+  local last = p.undo_confirm
+  if not last then
+    return
+  end
+  if not ImGui.IsPopupOpen(ctx, UNDO_TITLE) then
+    ImGui.OpenPopup(ctx, UNDO_TITLE)
+  end
+  if not ImGui.BeginPopupModal(ctx, UNDO_TITLE, nil, ImGui.WindowFlags_AlwaysAutoResize) then
+    return
+  end
+  local function close()
+    p.undo_confirm = nil
+    ImGui.CloseCurrentPopup(ctx)
+  end
+  local names, changed = {}, {}
+  for _, target in ipairs(last.targets) do
+    names[#names + 1] = target.name
+    if target.changed then
+      changed[#changed + 1] = target.name
+    end
+  end
+  ImGui.Text(ctx, ("Undo the push of %s from %s?"):format(push.time_text(last.time), last.source or "?"))
+  ImGui.Text(ctx, ("Restores %s as they were before it."):format(table.concat(names, ", ")))
+  ImGui.Text(ctx, "Song projects open in REAPER are reloaded in their tabs.")
+  if #changed > 0 then
+    ImGui.TextColored(ctx, ERROR_COLOR, ("Changed since the push: %s."):format(table.concat(changed, ", ")))
+    ImGui.TextColored(ctx, ERROR_COLOR, "Those later changes (saved or unsaved) will be lost.")
+  end
+  if ImGui.Button(ctx, "Undo push") then
+    close()
+    run_undo(app, last)
+  end
+  ImGui.SameLine(ctx)
+  if ImGui.Button(ctx, "Cancel") then
+    close()
+  end
+  ImGui.EndPopup(ctx)
+end
+
+-- The last push's summary in an area of fixed height (scrolling), with Undo last push.
+local SUMMARY_LINES = 8
+
+local function last_push(ImGui, ctx, app)
+  local p = state(app)
+  ImGui.Text(ctx, "Last push")
+  ImGui.SameLine(ctx)
+  ImGui.BeginDisabled(ctx, p.pending ~= nil or p.last == nil)
+  if ImGui.SmallButton(ctx, "Undo last push") then
+    -- Read again, so "changed since the push" is current.
+    p.undo_confirm = push.last(app.host, app.session)
+  end
+  ImGui.EndDisabled(ctx)
+  ImGui.SameLine(ctx)
+  if p.last then
+    ImGui.TextDisabled(ctx, ("(can undo the push of %s)"):format(push.time_text(p.last.time)))
+  else
+    ImGui.TextDisabled(ctx, "(nothing to undo)")
+  end
+  local height = ImGui.GetTextLineHeightWithSpacing(ctx) * SUMMARY_LINES
+  if ImGui.BeginChild(ctx, "summary", 0, height, ImGui.ChildFlags_Border) then
+    ImGui.PushTextWrapPos(ctx, 0)
+    local text = p.summary or (p.last and p.last.summary)
+    if text and text ~= "" then
+      ImGui.Text(ctx, text)
+    else
+      ImGui.TextDisabled(ctx, "(no push yet)")
+    end
+    ImGui.PopTextWrapPos(ctx)
+    ImGui.EndChild(ctx)
+  end
 end
 
 -- Notes and errors in an area of fixed height (scrolling if needed), so the lists below
@@ -449,10 +546,13 @@ function push_tab.draw(ImGui, ctx, app)
   song_settings_row(ImGui, ctx, app)
   push_row(ImGui, ctx, app)
   confirm_popup(ImGui, ctx, app)
+  undo_popup(ImGui, ctx, app)
   ImGui.Spacing(ctx)
   messages(ImGui, ctx, app)
   ImGui.Spacing(ctx)
   lists(ImGui, ctx, app)
+  ImGui.Spacing(ctx)
+  last_push(ImGui, ctx, app)
 end
 
 return push_tab

@@ -45,7 +45,7 @@ function window.run(host)
   local ctx = ImGui.CreateContext(window.TITLE)
 
   local function frame()
-    ImGui.SetNextWindowSize(ctx, 720, 480, ImGui.Cond_FirstUseEver)
+    ImGui.SetNextWindowSize(ctx, 820, 680, ImGui.Cond_FirstUseEver)
     local visible, open = ImGui.Begin(ctx, window.TITLE, true)
     if visible then
       if ImGui.BeginTabBar(ctx, "steps") then

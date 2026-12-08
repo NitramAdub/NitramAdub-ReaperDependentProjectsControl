@@ -86,6 +86,7 @@ end
 local function run(t, options)
   options = options or {}
   return push.run(t.host, {
+    session = t.s,
     source = options.source or project_of("01 - Opener"),
     targets = options.targets or t.projects,
     track_keys = options.track_keys or { "aaaaaaaaaaaa", "bbbbbbbbbbbb" },
@@ -277,7 +278,7 @@ describe("pushing the basic Session Settings", function()
     assert.are.same({ "Keys" }, results[1].updated)
     local _, order = target(t)
     assert.are.same({ "bbbbbbbbbbbb", "Drums" }, order)
-    assert.matches("02 %- Ballad has no track for: Kick In", push.describe(results))
+    assert.matches("02 %- Ballad\n  Keys: [^\n]*\n  No track for: Kick In %(skipped%)", push.summary(results))
   end)
 
   it("does not write a target that already matches", function()
@@ -318,21 +319,9 @@ describe("pushing the basic Session Settings", function()
     assert.are.equal("IPHASE 0", target(t).aaaaaaaaaaaa.lines.IPHASE)
   end)
 
-  it("leaves a target that is open in REAPER unchanged and says so", function()
-    local t = new_session()
-    t.host.open_project(project_of("02 - Ballad"))
-    local before = t.host.file_content(project_of("02 - Ballad"))
-    local results = assert(run(t))
-
-    assert.matches("Close the tab", results[1].error)
-    assert.are.equal(before, t.host.file_content(project_of("02 - Ballad")))
-    assert.is_nil(results[2].error)
-    assert.matches("02 %- Ballad: not pushed", push.describe(results))
-  end)
-
   it("fails when the source cannot be read", function()
     local t = new_session()
-    local results, err = push.run(t.host, { source = project_of("09 - Gone"), targets = t.projects, track_keys = {} })
+    local results, err = push.run(t.host, { session = t.s, source = project_of("09 - Gone"), targets = t.projects, track_keys = {} })
     assert.is_nil(results)
     assert.matches("Could not read", err)
   end)
