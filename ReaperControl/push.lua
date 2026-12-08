@@ -796,15 +796,36 @@ local function push_master_volume(src, dst, edit)
   return true
 end
 
--- Pushes the master track. Adds what changes to `changes`.
-local function push_master(src, dst, edit, skipped, job, changes)
+-- Whether setting `label` is pushed: always, unless `only` (a set of labels) leaves it out.
+local function allowed(only, label)
+  return only == nil or only[label] == true
+end
+
+-- `wanted` (from wanted_lines) without the lines whose setting `only` leaves out.
+local function only_wanted(wanted, only)
+  if only then
+    for key in pairs(wanted) do
+      if not only[key == "VOLPAN" and "pan" or (LABELS[key] or key)] then
+        wanted[key] = nil
+      end
+    end
+  end
+  return wanted
+end
+
+-- Pushes the master track (only the settings in `only`, if given). Adds what changes to
+-- `changes`.
+local function push_master(src, dst, edit, skipped, job, changes, only)
   local wanted = { MASTER_FX = src.master.keys.MASTER_FX and trim(src.lines[src.master.keys.MASTER_FX]) or false }
   local keys = dst.master.keys
-  if job.volume and push_master_volume(src, dst, edit) then
+  if job.volume and allowed(only, "volume") and push_master_volume(src, dst, edit) then
     note(changes, "volume")
   end
   local changed = false
   local n = keys.MASTER_FX
+  if not allowed(only, "FX on/off") then
+    n, wanted.MASTER_FX = nil, false
+  end
   if n and not wanted.MASTER_FX then
     edit.drop[n] = true
     changed = true
@@ -822,7 +843,8 @@ local function push_master(src, dst, edit, skipped, job, changes)
   if changed then
     note(changes, "FX on/off")
   end
-  if sync_chain(src, src.master.fxchain, dst, dst.master.fxchain, anchor, indent, edit, push.MASTER_NAME, skipped) then
+  if allowed(only, "FX chain")
+      and sync_chain(src, src.master.fxchain, dst, dst.master.fxchain, anchor, indent, edit, push.MASTER_NAME, skipped) then
     note(changes, "FX chain")
   end
 end
@@ -830,16 +852,17 @@ end
 -- Pushing -----------------------------------------------------------------------
 
 -- Pushes one target. Returns its result { project, name, updated = { track name, ... },
--- changes = { { track, settings = { label, ... } }, ... }, missing = { track name, ... },
+-- changes = { { track, key, settings = { label, ... } }, ... }, missing = { track name, ... },
 -- skipped = { message, ... }, error = message | nil }, and, if it changes, its text
 -- before and after the push. A target open in a REAPER tab is saved first, so its unsaved
 -- changes are kept.
 local function push_target(host, target, src, chosen, job)
   local result = { project = target.project, name = target.name, updated = {}, changes = {}, missing = {}, skipped = {} }
   result.open = host.is_project_open(target.project)
-  if result.open then
+  if result.open and not job.dry_run then
     host.save_project(target.project)
   end
+  local only_target = job.settings and (job.settings[target.project] or {})
   local text = host.read_file(target.project, 0, math.maxinteger)
   if not text then
     result.error = ("Could not read %s."):format(target.project)
@@ -850,25 +873,29 @@ local function push_target(host, target, src, chosen, job)
   for _, s in ipairs(chosen) do
     local changes = {}
     local display
-    if s == push.MASTER then
+    local key = s == push.MASTER and push.MASTER or s.key
+    local only = only_target and only_target[key]
+    if only_target and not only then
+      -- This track has nothing to push to this target.
+    elseif s == push.MASTER then
       display = push.MASTER_NAME
-      push_master(src, dst, edit, result.skipped, job, changes)
+      push_master(src, dst, edit, result.skipped, job, changes, only)
     else
       display = s.display ~= "" and s.display or "(unnamed)"
       local t = dst.by_key[s.key]
       if not t then
         result.missing[#result.missing + 1] = display
       else
-        edit_own_lines(dst.lines, t.keys, t.first, own_indent(dst.lines, t), wanted_lines(src.lines, s, job),
-          edit, job.volume, changes)
-        if sync_sends(src, s, dst, t, edit, result.skipped) then
+        edit_own_lines(dst.lines, t.keys, t.first, own_indent(dst.lines, t),
+          only_wanted(wanted_lines(src.lines, s, job), only), edit, job.volume, changes)
+        if allowed(only, "sends") and sync_sends(src, s, dst, t, edit, result.skipped) then
           note(changes, "sends")
         end
-        if sync_hwout(src, s, dst, t, edit, result.skipped) then
+        if allowed(only, "hardware outputs") and sync_hwout(src, s, dst, t, edit, result.skipped) then
           note(changes, "hardware outputs")
         end
         if pushes_chain(s, job) then
-          if sync_chain(src, s.fxchain, dst, t.fxchain, routing_anchor(t), own_indent(dst.lines, t),
+          if allowed(only, "FX chain") and sync_chain(src, s.fxchain, dst, t.fxchain, routing_anchor(t), own_indent(dst.lines, t),
               edit, display, result.skipped) then
             note(changes, "FX chain")
           end
@@ -882,7 +909,7 @@ local function push_target(host, target, src, chosen, job)
     end
     if #changes > 0 then
       result.updated[#result.updated + 1] = display
-      result.changes[#result.changes + 1] = { track = display, settings = changes }
+      result.changes[#result.changes + 1] = { track = display, key = key, settings = changes }
     end
   end
   if #result.updated > 0 then
@@ -939,6 +966,11 @@ end
 --   job.volume      true to push the volume of the chosen tracks
 --   job.channel_fx  nil (channel track FX stay), "chain" (whole chains) or "effects"
 --   job.effects     for "effects": { track key -> { effect key (from push.tracks), ... } }
+--   job.settings    optional, to push only some settings: { target project -> { track key
+--                   -> { setting label (as in push.summary) -> true } } }; a target or
+--                   track it does not name gets nothing
+--   job.dry_run     true to only work out what would change: nothing is saved, written,
+--                   backed up or reloaded
 -- If the source is open in REAPER, its tab is saved first, so what is heard is pushed. A
 -- target open in REAPER is saved first (keeping its unsaved changes), pushed, and reloaded
 -- in its tab. Every target is backed up before it is changed.
@@ -947,7 +979,9 @@ end
 -- an error message if the source cannot be read.
 function push.run(host, job)
   local s = job.session
-  host.save_project(job.source)
+  if not job.dry_run then
+    host.save_project(job.source)
+  end
   local src, err = read_project(host, job.source)
   if not src then
     return nil, err
@@ -960,7 +994,10 @@ function push.run(host, job)
       chosen[#chosen + 1] = src.by_key[key]
     end
   end
-  local options = { volume = job.volume == true, channel_fx = job.channel_fx, effects = {} }
+  local options = {
+    volume = job.volume == true, channel_fx = job.channel_fx, effects = {}, dry_run = job.dry_run,
+    settings = job.settings,
+  }
   for key, list in pairs(job.effects or {}) do
     options.effects[key] = {}
     for _, effect in ipairs(list) do
@@ -976,7 +1013,7 @@ function push.run(host, job)
     if target.project ~= job.source then
       local result, before, after = push_target(host, target, src, chosen, options)
       results[#results + 1] = result
-      if after then
+      if after and not job.dry_run then
         dir = dir or new_backup_dir(host, s, time)
         host.create_dir(dir)
         local ok, write_err = host.write_file(backup_file(dir, target.name, ".rpp"), before)

@@ -8,6 +8,7 @@ local session_tab = require("ReaperControl.ui.session_tab")
 local channel_list_tab = require("ReaperControl.ui.channel_list_tab")
 local songs_tab = require("ReaperControl.ui.songs_tab")
 local push_tab = require("ReaperControl.ui.push_tab")
+local drift_tab = require("ReaperControl.ui.drift_tab")
 
 local window = {}
 
@@ -26,6 +27,7 @@ window.TABS = {
   { name = "Channel List", tab = channel_list_tab },
   { name = "Songs", tab = songs_tab },
   { name = "Push", tab = push_tab },
+  { name = "Drift", tab = drift_tab },
   { name = "Render", tab = placeholder("Render") },
 }
 
